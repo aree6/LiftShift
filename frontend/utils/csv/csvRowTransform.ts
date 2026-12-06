@@ -1,16 +1,16 @@
-import { addSeconds, format } from 'date-fns';
+import { addSeconds } from 'date-fns';
 import type { WorkoutSet } from '../../types';
-import type { FieldMatch, Row, SemanticField, TransformContext } from './csvParserTypes';
+import type { FieldLookup, FieldMatch, Row, SemanticField, TransformContext } from './csvParserTypes';
 import {
   normalize,
   normalizeSetOrderType,
   normalizeSetType,
-  OUTPUT_DATE_FORMAT,
   parseDuration,
   parseFlexibleDate,
   parseFlexibleNumber,
   rirToRpe,
 } from './csvParserUtils';
+import { formatCsvDateTime } from '../date/dateParsing';
 
 // ============================================================================
 // UNIT CONVERSION
@@ -54,78 +54,89 @@ const toKm = (
 // ROW TRANSFORMATION
 // ============================================================================
 
-const getFieldValue = (
-  row: Row,
-  mappings: Map<string, FieldMatch>,
-  targetField: SemanticField
-): { value: unknown; unitHint?: string; header?: string } | undefined => {
-  for (const [header, match] of mappings) {
-    if (match.field === targetField) {
-      return { value: row[header], unitHint: match.unitHint, header };
-    }
+export const createFieldLookup = (fieldMappings: Map<string, FieldMatch>): FieldLookup => {
+  const lookup: FieldLookup = {};
+  for (const [header, match] of fieldMappings) {
+    // First mapping wins, matching the old first-in-map scan order.
+    if (!lookup[match.field]) lookup[match.field] = { header, match };
   }
-  return undefined;
+  return lookup;
 };
 
 export const transformRow = (row: Row, context: TransformContext): WorkoutSet | null => {
-  const { fieldMappings, options, stats } = context;
+  const { fieldLookup, options, stats } = context;
 
   // Required: exercise
-  const exerciseData = getFieldValue(row, fieldMappings, 'exercise');
-  if (!exerciseData?.value) return null;
+  const exerciseEntry = fieldLookup.exercise;
+  const exerciseValue = exerciseEntry ? row[exerciseEntry.header] : undefined;
+  if (!exerciseValue) return null;
 
   // Required: date
-  const dateData = getFieldValue(row, fieldMappings, 'startTime');
-  const parsedDate = dateData ? parseFlexibleDate(dateData.value) : undefined;
+  const dateEntry = fieldLookup.startTime;
+  const parsedDate = dateEntry ? parseFlexibleDate(row[dateEntry.header]) : undefined;
   if (!parsedDate) return null;
 
   // Set type can live in an explicit "Set Type"/"type" column (Hevy) or in a
   // set-order column that mixes numbers with markers (Strong: W/D/F, plus
   // non-set "Rest Timer"/"Note" rows that should not become sets).
-  const setTypeData = getFieldValue(row, fieldMappings, 'setType');
-  const setOrderData = getFieldValue(row, fieldMappings, 'setIndex');
-  const setOrderType = normalizeSetOrderType(setOrderData?.value);
+  const setTypeEntry = fieldLookup.setType;
+  const setTypeValue = setTypeEntry ? row[setTypeEntry.header] : undefined;
+  const setOrderEntry = fieldLookup.setIndex;
+  const setOrderType = normalizeSetOrderType(setOrderEntry ? row[setOrderEntry.header] : undefined);
   if (setOrderType === null) return null;
   const hasExplicitSetType =
-    setTypeData !== undefined &&
-    setTypeData.value !== null &&
-    setTypeData.value !== undefined &&
-    String(setTypeData.value).trim() !== '';
+    setTypeEntry !== undefined &&
+    setTypeValue !== null &&
+    setTypeValue !== undefined &&
+    String(setTypeValue).trim() !== '';
 
   // Optional fields
-  const workoutTitleData = getFieldValue(row, fieldMappings, 'workoutTitle');
-  const endTimeData = getFieldValue(row, fieldMappings, 'endTime');
-  const durationData = getFieldValue(row, fieldMappings, 'duration');
-  const weightData = getFieldValue(row, fieldMappings, 'weight');
-  const weightUnitData = getFieldValue(row, fieldMappings, 'weightUnit');
-  const repsData = getFieldValue(row, fieldMappings, 'reps');
-  const distanceData = getFieldValue(row, fieldMappings, 'distance');
-  const distanceUnitData = getFieldValue(row, fieldMappings, 'distanceUnit');
-  const rpeData = getFieldValue(row, fieldMappings, 'rpe');
-  const rirData = getFieldValue(row, fieldMappings, 'rir');
-  const notesData = getFieldValue(row, fieldMappings, 'notes');
-  const workoutNotesData = getFieldValue(row, fieldMappings, 'workoutNotes');
-  const supersetData = getFieldValue(row, fieldMappings, 'supersetId');
+  const workoutTitleEntry = fieldLookup.workoutTitle;
+  const workoutTitleValue = workoutTitleEntry ? row[workoutTitleEntry.header] : undefined;
+  const endTimeEntry = fieldLookup.endTime;
+  const endTimeValue = endTimeEntry ? row[endTimeEntry.header] : undefined;
+  const durationEntry = fieldLookup.duration;
+  const durationValue = durationEntry ? row[durationEntry.header] : undefined;
+  const weightEntry = fieldLookup.weight;
+  const weightValue = weightEntry ? row[weightEntry.header] : undefined;
+  const weightUnitEntry = fieldLookup.weightUnit;
+  const weightUnitValue = weightUnitEntry ? row[weightUnitEntry.header] : undefined;
+  const repsEntry = fieldLookup.reps;
+  const repsValue = repsEntry ? row[repsEntry.header] : undefined;
+  const distanceEntry = fieldLookup.distance;
+  const distanceValue = distanceEntry ? row[distanceEntry.header] : undefined;
+  const distanceUnitEntry = fieldLookup.distanceUnit;
+  const distanceUnitValue = distanceUnitEntry ? row[distanceUnitEntry.header] : undefined;
+  const rpeEntry = fieldLookup.rpe;
+  const rpeValue = rpeEntry ? row[rpeEntry.header] : undefined;
+  const rirEntry = fieldLookup.rir;
+  const rirValue = rirEntry ? row[rirEntry.header] : undefined;
+  const notesEntry = fieldLookup.notes;
+  const notesValue = notesEntry ? row[notesEntry.header] : undefined;
+  const workoutNotesEntry = fieldLookup.workoutNotes;
+  const workoutNotesValue = workoutNotesEntry ? row[workoutNotesEntry.header] : undefined;
+  const supersetEntry = fieldLookup.supersetId;
+  const supersetValue = supersetEntry ? row[supersetEntry.header] : undefined;
 
   // Calculate end time
-  const duration = durationData ? parseDuration(durationData.value) : 0;
-  let endDate = endTimeData ? parseFlexibleDate(endTimeData.value) : undefined;
+  const duration = durationEntry ? parseDuration(durationValue) : 0;
+  let endDate = endTimeEntry ? parseFlexibleDate(endTimeValue) : undefined;
   if (!endDate && parsedDate && duration > 0) {
     endDate = addSeconds(parsedDate, duration);
   }
 
   // Calculate RPE (from RPE or RIR)
   let rpe: number | null = null;
-  if (rpeData?.value !== undefined && rpeData.value !== '' && rpeData.value !== null) {
-    const rpeVal = parseFlexibleNumber(rpeData.value);
+  if (rpeValue !== undefined && rpeValue !== '' && rpeValue !== null) {
+    const rpeVal = parseFlexibleNumber(rpeValue);
     if (Number.isFinite(rpeVal) && rpeVal >= 1 && rpeVal <= 10) rpe = rpeVal;
-  } else if (rirData?.value !== undefined && rirData.value !== '' && rirData.value !== null) {
-    const rirVal = parseFlexibleNumber(rirData.value);
+  } else if (rirValue !== undefined && rirValue !== '' && rirValue !== null) {
+    const rirVal = parseFlexibleNumber(rirValue);
     if (Number.isFinite(rirVal) && rirVal >= 0 && rirVal <= 10) rpe = rirToRpe(rirVal);
   }
 
   // Resolve exercise name
-  let exerciseTitle = String(exerciseData.value ?? '').trim();
+  let exerciseTitle = String(exerciseValue ?? '').trim();
   if (options.resolver && exerciseTitle) {
     const resolution = options.resolver.resolve(exerciseTitle);
     if (resolution?.name) {
@@ -138,26 +149,26 @@ export const transformRow = (row: Row, context: TransformContext): WorkoutSet | 
   }
 
   // Unit conversions
-  const rawWeight = weightData ? parseFlexibleNumber(weightData.value, 0) : 0;
-  const weightUnit = weightUnitData ? String(weightUnitData.value ?? '') : undefined;
-  const weight_kg = toKg(rawWeight, weightUnit, weightData?.unitHint, options.userWeightUnit);
+  const rawWeight = weightEntry ? parseFlexibleNumber(weightValue, 0) : 0;
+  const weightUnit = weightUnitEntry ? String(weightUnitValue ?? '') : undefined;
+  const weight_kg = toKg(rawWeight, weightUnit, weightEntry?.match.unitHint, options.userWeightUnit);
 
-  const rawDistance = distanceData ? parseFlexibleNumber(distanceData.value, 0) : 0;
-  const distanceUnit = distanceUnitData ? String(distanceUnitData.value ?? '') : undefined;
-  const distance_km = toKm(rawDistance, distanceUnit, distanceData?.unitHint, options.userDistanceUnit);
+  const rawDistance = distanceEntry ? parseFlexibleNumber(distanceValue, 0) : 0;
+  const distanceUnit = distanceUnitEntry ? String(distanceUnitValue ?? '') : undefined;
+  const distance_km = toKm(rawDistance, distanceUnit, distanceEntry?.match.unitHint, options.userDistanceUnit);
 
   return {
-    title: String(workoutTitleData?.value ?? 'Workout').trim(),
-    start_time: format(parsedDate, OUTPUT_DATE_FORMAT),
-    end_time: endDate ? format(endDate, OUTPUT_DATE_FORMAT) : '',
-    description: String(workoutNotesData?.value ?? '').trim(),
+    title: String(workoutTitleValue ?? 'Workout').trim(),
+    start_time: formatCsvDateTime(parsedDate),
+    end_time: endDate ? formatCsvDateTime(endDate) : '',
+    description: String(workoutNotesValue ?? '').trim(),
     exercise_title: exerciseTitle,
-    superset_id: String(supersetData?.value ?? '').trim(),
-    exercise_notes: String(notesData?.value ?? '').trim(),
+    superset_id: String(supersetValue ?? '').trim(),
+    exercise_notes: String(notesValue ?? '').trim(),
     set_index: 0, // Calculated in post-processing
-    set_type: hasExplicitSetType ? normalizeSetType(setTypeData.value) : setOrderType,
+    set_type: hasExplicitSetType ? normalizeSetType(setTypeValue) : setOrderType,
     weight_kg,
-    reps: repsData ? Math.max(0, parseFlexibleNumber(repsData.value, 0)) : 0,
+    reps: repsEntry ? Math.max(0, parseFlexibleNumber(repsValue, 0)) : 0,
     distance_km,
     duration_seconds: duration,
     rpe,
