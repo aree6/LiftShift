@@ -8,22 +8,21 @@ import {
 
 const sortByParsedDate = (sets: WorkoutSet[], ascending: boolean): WorkoutSet[] => {
   const sign = ascending ? 1 : -1;
-  return [...sets]
-    .map((s, i) => ({ s, i }))
-    .sort((a, b) => {
-      const timeA = a.s.parsedDate?.getTime() ?? 0;
-      const timeB = b.s.parsedDate?.getTime() ?? 0;
-      const dt = timeA - timeB;
-      if (dt !== 0) return dt * sign;
+  // Modern sort is stable, so equal timestamps/set indices keep their input
+  // order without allocating wrapper objects or an index map for every set.
+  return [...sets].sort((a, b) => {
+    const timeA = a.parsedDate?.getTime() ?? 0;
+    const timeB = b.parsedDate?.getTime() ?? 0;
+    const dt = timeA - timeB;
+    if (dt !== 0) return dt * sign;
 
-      const siA = a.s.set_index ?? 0;
-      const siB = b.s.set_index ?? 0;
-      const dsi = siA - siB;
-      if (dsi !== 0) return dsi * sign;
+    const siA = a.set_index ?? 0;
+    const siB = b.set_index ?? 0;
+    const dsi = siA - siB;
+    if (dsi !== 0) return dsi * sign;
 
-      return (a.i - b.i) * sign;
-    })
-    .map((x) => x.s);
+    return 0;
+  });
 };
 
 const calculateOneRepMax = (weight: number, reps: number): number => {
@@ -39,27 +38,17 @@ export interface PRTypeFlags {
 
 const SILVER_PR_WINDOW_DAYS = 30;
 
-interface PRMatchKey {
-  exercise: string;
-  timestamp: number;
-  weight: number;
-  reps: number;
-}
-
-const createPRMatchKey = (pr: { exercise: string; date: Date; weight: number; reps: number }): PRMatchKey => ({
-  exercise: pr.exercise,
-  timestamp: pr.date.getTime(),
-  weight: pr.weight,
-  reps: pr.reps,
-});
-
-const prMatchesSet = (key: PRMatchKey, set: WorkoutSet): boolean => {
+const prMatchesSetAt = (
+  pr: { exercise: string; date: Date; weight: number; reps: number },
+  set: WorkoutSet,
+  timestamp: number
+): boolean => {
   if (!set.parsedDate) return false;
   return (
-    key.exercise === set.exercise_title &&
-    key.timestamp === set.parsedDate.getTime() &&
-    key.weight === set.weight_kg &&
-    key.reps === set.reps
+    pr.exercise === set.exercise_title &&
+    pr.date.getTime() === timestamp &&
+    pr.weight === set.weight_kg &&
+    pr.reps === set.reps
   );
 };
 
@@ -120,14 +109,15 @@ export const identifyPersonalRecords = (data: WorkoutSet[], referenceDate?: Date
     const set = sorted[i];
     if (!set.parsedDate || isWarmupSet(set)) continue;
 
-    const k = prKeyOf(set.exercise_title, set.parsedDate.getTime(), set.weight_kg, set.reps);
+    const ts = set.parsedDate.getTime();
+    const k = prKeyOf(set.exercise_title, ts, set.weight_kg, set.reps);
 
     // Check for gold PR match
     const goldCandidates = goldPRKeyMap.get(k);
     if (goldCandidates) {
       const goldTypes: PrType[] = [];
       for (const pr of goldCandidates) {
-        if (prMatchesSet(createPRMatchKey(pr), set)) {
+        if (prMatchesSetAt(pr, set, ts)) {
           goldTypes.push(pr.type);
         }
       }
@@ -141,7 +131,7 @@ export const identifyPersonalRecords = (data: WorkoutSet[], referenceDate?: Date
     if (silverCandidates) {
       const silverTypes: PrType[] = [];
       for (const pr of silverCandidates) {
-        if (prMatchesSet(createPRMatchKey(pr), set)) {
+        if (prMatchesSetAt(pr, set, ts)) {
           silverTypes.push(pr.type);
         }
       }
@@ -151,28 +141,23 @@ export const identifyPersonalRecords = (data: WorkoutSet[], referenceDate?: Date
     }
   }
 
-  // Identity index: sort copies the array, not the set objects, so object
-  // identity is stable across sorts. Was O(N²) indexOf-in-map. First-wins
-  // guard preserves indexOf semantics if an input ever aliases one object.
-  const positionBySet = new Map<WorkoutSet, number>();
+  // Map PRs back to sets. Reversing the ascending sort gives the exact old
+  // descending order (time desc, set_index desc, input index desc) without
+  // sorting or indexing the array a second time.
+  const result: WorkoutSet[] = new Array(sorted.length);
   for (let i = 0; i < sorted.length; i++) {
-    if (!positionBySet.has(sorted[i])) positionBySet.set(sorted[i], i);
-  }
-
-  // Map PRs back to sets
-  return sortByParsedDate(sorted, false).map((set) => {
-    const originalIndex = positionBySet.get(set) ?? -1;
-    const prTypes = goldPRMap.get(originalIndex) ?? [];
-    const silverPrTypes = silverPRMap.get(originalIndex) ?? [];
-    
-    return {
+    const set = sorted[i];
+    const prTypes = goldPRMap.get(i) ?? [];
+    const silverPrTypes = silverPRMap.get(i) ?? [];
+    result[sorted.length - 1 - i] = {
       ...set,
       isPr: prTypes.length > 0,
       prTypes,
       isSilverPr: silverPrTypes.length > 0,
       silverPrTypes,
     };
-  });
+  }
+  return result;
 };
 
 export const getPrTypeFlags = (prTypes?: PrType[]): PRTypeFlags => {

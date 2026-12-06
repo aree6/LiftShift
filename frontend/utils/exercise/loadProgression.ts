@@ -18,8 +18,16 @@ export const isLowerWeightBetterExerciseName = (exerciseName: string): boolean =
   return LOWER_IS_HARDER_PATTERNS.some((pattern) => pattern.test(name));
 };
 
+const directionCache = new Map<string, LoadProgressionDirection>();
+
 export const getLoadProgressionDirection = (exerciseName: string): LoadProgressionDirection => {
-  return isLowerWeightBetterExerciseName(exerciseName) ? 'lower' : 'higher';
+  const key = String(exerciseName ?? '');
+  const cached = directionCache.get(key);
+  if (cached !== undefined) return cached;
+  const direction: LoadProgressionDirection = isLowerWeightBetterExerciseName(key) ? 'lower' : 'higher';
+  if (directionCache.size >= 4096) directionCache.clear();
+  directionCache.set(key, direction);
+  return direction;
 };
 
 export const toDirectionalLoadKg = (weightKg: number, exerciseName: string): number => {

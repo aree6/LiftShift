@@ -179,14 +179,19 @@ export const createWeightedRepsTracker = (): PRTracker => {
   };
 };
 
+const buildSessionVolumeEvents = (sets: WorkoutSet[]): PREvent[] =>
+  buildSessionEvents(sets, (set) => ({ weight: (set.weight_kg || 0) * (set.reps || 0), reps: set.reps || 0 }));
+
+const buildSessionDistanceEvents = (sets: WorkoutSet[]): PREvent[] =>
+  buildSessionEvents(sets, (set) => ({ weight: set.distance_km || 0, reps: set.reps || 0 }));
+
 /** Total tonnage (kg x reps) for an exercise across a single workout session. */
 export const createSessionVolumeTracker = (): PRTracker => {
   const map = new Map<string, number>();
   return {
     type: 'sessionVolume',
     granularity: 'session',
-    buildEvents: (sets) =>
-      buildSessionEvents(sets, (set) => ({ weight: (set.weight_kg || 0) * (set.reps || 0), reps: set.reps || 0 })),
+    buildEvents: buildSessionVolumeEvents,
     getKey: (event) => event.exercise,
     getPreviousBest: (key) => map.get(key) ?? 0,
     setBest: (key, value) => map.set(key, value),
@@ -202,8 +207,7 @@ export const createDistanceTracker = (): PRTracker => {
   return {
     type: 'distance',
     granularity: 'session',
-    buildEvents: (sets) =>
-      buildSessionEvents(sets, (set) => ({ weight: set.distance_km || 0, reps: set.reps || 0 })),
+    buildEvents: buildSessionDistanceEvents,
     getKey: (event) => event.exercise,
     getPreviousBest: (key) => map.get(key) ?? 0,
     setBest: (key, value) => map.set(key, value),
@@ -292,10 +296,23 @@ export const detectGoldAndSilverPRs = (
   // Latest gold date per tracker kind + key (per-kind staleness for the silver pass).
   const lastGoldByKey = new Map<string, Date>();
   const silverCutoff = new Date(referenceDate.getTime() - silverWindowDays * MS_PER_DAY);
+  // Five set-level trackers share buildSetEvents, and the session trackers
+  // reuse module-level builders across both passes. Build each event list
+  // once instead of 14 full scans/allocations of the history per call.
+  const eventsByBuilder = new Map<PRTracker['buildEvents'], PREvent[]>();
+  const getEvents = (tracker: PRTracker): PREvent[] => {
+    const builder = tracker.buildEvents;
+    let events = eventsByBuilder.get(builder);
+    if (!events) {
+      events = builder(sortedSets);
+      eventsByBuilder.set(builder, events);
+    }
+    return events;
+  };
 
   // First pass: detect gold PRs AND track the last gold PR date per exercise and per key.
   for (const tracker of createAllPRTrackers()) {
-    const events = tracker.buildEvents(sortedSets);
+    const events = getEvents(tracker);
     for (const event of events) {
       const key = `${tracker.type}::${tracker.getKey(event)}`;
       const currentValue = tracker.calculateValue(event);
@@ -323,7 +340,7 @@ export const detectGoldAndSilverPRs = (
 
   // Second pass: detect silver PRs only for stale tracker keys, within the window.
   for (const tracker of createAllPRTrackers()) {
-    const events = tracker.buildEvents(sortedSets);
+    const events = getEvents(tracker);
     for (const event of events) {
       if (event.date < silverCutoff) continue;
 
@@ -349,15 +366,11 @@ export const detectGoldAndSilverPRs = (
 };
 
 export const sortSetsChronologically = (sets: WorkoutSet[]): WorkoutSet[] => {
-  return [...sets]
+  // Modern sort is stable, so equal timestamps keep their original order
+  // without allocating wrapper objects for every set.
+  return sets
     .filter((s) => s.parsedDate && !isWarmupSet(s))
-    .map((s, i) => ({ s, i }))
-    .sort((a, b) => {
-      const dt = (a.s.parsedDate!.getTime() || 0) - (b.s.parsedDate!.getTime() || 0);
-      if (dt !== 0) return dt;
-      return a.i - b.i;
-    })
-    .map(({ s }) => s);
+    .sort((a, b) => (a.parsedDate!.getTime() || 0) - (b.parsedDate!.getTime() || 0));
 };
 
 export const createAllPRTrackers = (): PRTracker[] => [

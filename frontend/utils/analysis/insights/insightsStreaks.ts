@@ -1,6 +1,7 @@
-import { differenceInCalendarWeeks, format, startOfWeek, subWeeks } from 'date-fns';
+import { differenceInCalendarWeeks, subWeeks } from 'date-fns';
 import { WorkoutSet } from '../../../types';
 import { getSessionKey } from '../../date/dateUtils';
+import { getLocalWeekStart, toLocalDateKey } from '../../date/dateKeys';
 import { isWarmupSet } from '../classification/setClassification';
 
 export interface StreakInfo {
@@ -34,15 +35,23 @@ export const calculateStreakInfo = (data: WorkoutSet[], now: Date = new Date(0))
   const workoutWeeks = new Set<string>();
   const workoutSessions = new Set<string>();
   const sessionsThisWeek = new Set<string>();
+  const thisWeekStart = getLocalWeekStart(now);
+  const thisWeekStartMs = thisWeekStart.getTime();
+  const nowMs = now.getTime();
 
   for (const set of data) {
     if (set.parsedDate && !isWarmupSet(set)) {
-      workoutDates.add(format(set.parsedDate, 'yyyy-MM-dd'));
-      workoutWeeks.add(format(startOfWeek(set.parsedDate, { weekStartsOn: 1 }), 'yyyy-MM-dd'));
+      const d = set.parsedDate;
+      workoutDates.add(toLocalDateKey(d));
+      workoutWeeks.add(toLocalDateKey(getLocalWeekStart(d)));
 
       const sessionKey = getSessionKey(set);
       if (sessionKey) {
         workoutSessions.add(sessionKey);
+        const ts = d.getTime();
+        if (ts >= thisWeekStartMs && ts <= nowMs) {
+          sessionsThisWeek.add(sessionKey);
+        }
       }
     }
   }
@@ -63,16 +72,6 @@ export const calculateStreakInfo = (data: WorkoutSet[], now: Date = new Date(0))
   }
 
   const firstDate = new Date(sortedDates[0]);
-  const thisWeekStart = startOfWeek(now, { weekStartsOn: 1 });
-
-  for (const set of data) {
-    if (!set.parsedDate) continue;
-    if (isWarmupSet(set)) continue;
-    if (set.parsedDate < thisWeekStart || set.parsedDate > now) continue;
-    const sessionKey = getSessionKey(set);
-    if (sessionKey) sessionsThisWeek.add(sessionKey);
-  }
-
   const workoutsThisWeek = sessionsThisWeek.size;
 
   const sortedWeeks = Array.from(workoutWeeks).sort();
@@ -80,8 +79,8 @@ export const calculateStreakInfo = (data: WorkoutSet[], now: Date = new Date(0))
   let longestStreak = 0;
   let tempStreak = 0;
 
-  const thisWeekKey = format(thisWeekStart, 'yyyy-MM-dd');
-  const lastWeekKey = format(subWeeks(thisWeekStart, 1), 'yyyy-MM-dd');
+  const thisWeekKey = toLocalDateKey(thisWeekStart);
+  const lastWeekKey = toLocalDateKey(subWeeks(thisWeekStart, 1));
 
   const hasThisWeek = workoutWeeks.has(thisWeekKey);
   const hasLastWeek = workoutWeeks.has(lastWeekKey);
@@ -105,7 +104,7 @@ export const calculateStreakInfo = (data: WorkoutSet[], now: Date = new Date(0))
   if (hasThisWeek || hasLastWeek) {
     let checkWeek = hasThisWeek ? thisWeekStart : subWeeks(thisWeekStart, 1);
     currentStreak = 0;
-    while (workoutWeeks.has(format(checkWeek, 'yyyy-MM-dd'))) {
+    while (workoutWeeks.has(toLocalDateKey(checkWeek))) {
       currentStreak++;
       checkWeek = subWeeks(checkWeek, 1);
     }
