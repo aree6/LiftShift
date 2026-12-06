@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 
-export const usePrefetchHeavyViews = (): void => {
+export const usePrefetchHeavyViews = (enabled = true): void => {
   useEffect(() => {
+    if (!enabled) return;
     // Never prefetch on data-saver: it defeats tab code-splitting for users
     // who only ever open one tab.
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
@@ -51,5 +52,5 @@ export const usePrefetchHeavyViews = (): void => {
       cancelIdle();
       timers.forEach((t) => clearTimeout(t));
     };
-  }, []);
+  }, [enabled]);
 };

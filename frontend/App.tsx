@@ -6,8 +6,16 @@ import { WorkoutSet } from './types';
 import { Tab } from './app/navigation';
 import { AppOnboardingLayer } from './components/app/AppOnboardingLayer';
 import { AppLoadingOverlay } from './components/app/AppLoadingOverlay';
-import { UserPreferencesModal } from './components/modals/userPreferences/UserPreferencesModal';
-import { BuyMeACoffeeModal } from './components/modals/buyMeACoffee/BuyMeACoffeeModal';
+const UserPreferencesModal = React.lazy(() =>
+  import('./components/modals/userPreferences/UserPreferencesModal').then((m) => ({
+    default: m.UserPreferencesModal,
+  })),
+);
+const BuyMeACoffeeModal = React.lazy(() =>
+  import('./components/modals/buyMeACoffee/BuyMeACoffeeModal').then((m) => ({
+    default: m.BuyMeACoffeeModal,
+  })),
+);
 import { ToastProvider, useToast } from './components/ui/ToastProvider';
 import type { OnboardingFlow } from './app/onboarding/types';
 import { getEffectiveNowFromWorkoutData } from './utils/date/dateUtils';
@@ -466,7 +474,10 @@ const App: React.FC = () => {
 
   usePlatformDeepLink({ location, navigate, setOnboarding, platformQueryConsumedRef });
   useAppSideEffects({ onboardingIntent: onboarding?.intent ?? null, dataSource, location });
-  usePrefetchHeavyViews();
+  // Only warm the heavy tab chunks once the app shell with data is actually
+  // in use. Prefetching on the landing hero downloaded every tab bundle
+  // (including charts) for visitors who never open the app.
+  usePrefetchHeavyViews(parsedData.length > 0 && onboarding === null);
 
   useStartupAutoLoad({
     parsedData,
@@ -853,40 +864,48 @@ const App: React.FC = () => {
       />
         )}
 
-      <UserPreferencesModal
-        isOpen={preferencesModalOpen}
-        onClose={() => setPreferencesModalOpen(false)}
-        weightUnit={weightUnit}
-        onWeightUnitChange={setWeightUnit}
-        bodyMapGender={bodyMapGender}
-        onBodyMapGenderChange={setBodyMapGender}
-        themeMode={mode}
-        onThemeModeChange={setMode}
-        exerciseTrendMode={exerciseTrendMode}
-        onExerciseTrendModeChange={setExerciseTrendMode}
-        secondarySetMultiplier={secondarySetMultiplier}
-        onSecondarySetMultiplierChange={setSecondarySetMultiplier}
-        font={font}
-        onFontChange={setFont}
-        showTransparency={showTransparency}
-        onShowTransparencyChange={setShowTransparency}
-        darkBgChoice={darkBgChoice}
-        onDarkBgChoiceChange={setDarkBgChoice}
-        lightBgChoice={lightBgChoice}
-        onLightBgChoiceChange={setLightBgChoice}
-      />
+      {preferencesModalOpen && (
+        <React.Suspense fallback={null}>
+          <UserPreferencesModal
+            isOpen={preferencesModalOpen}
+            onClose={() => setPreferencesModalOpen(false)}
+            weightUnit={weightUnit}
+            onWeightUnitChange={setWeightUnit}
+            bodyMapGender={bodyMapGender}
+            onBodyMapGenderChange={setBodyMapGender}
+            themeMode={mode}
+            onThemeModeChange={setMode}
+            exerciseTrendMode={exerciseTrendMode}
+            onExerciseTrendModeChange={setExerciseTrendMode}
+            secondarySetMultiplier={secondarySetMultiplier}
+            onSecondarySetMultiplierChange={setSecondarySetMultiplier}
+            font={font}
+            onFontChange={setFont}
+            showTransparency={showTransparency}
+            onShowTransparencyChange={setShowTransparency}
+            darkBgChoice={darkBgChoice}
+            onDarkBgChoiceChange={setDarkBgChoice}
+            lightBgChoice={lightBgChoice}
+            onLightBgChoiceChange={setLightBgChoice}
+          />
+        </React.Suspense>
+      )}
 
-      <BuyMeACoffeeModal
-        isOpen={showBmcModal}
-        onClose={(supporter) => {
-          setShowBmcModal(false);
-          trackEvent(supporter ? 'bmc_supporter_confirm' : 'bmc_modal_close', {});
-          if (supporter) {
-            try { localStorage.setItem('bmc_supporter_cooldown', String(Date.now())); } catch {}
-          }
-          try { localStorage.removeItem('bmc_session_start'); } catch {}
-        }}
-      />
+      {showBmcModal && (
+        <React.Suspense fallback={null}>
+          <BuyMeACoffeeModal
+            isOpen={showBmcModal}
+            onClose={(supporter) => {
+              setShowBmcModal(false);
+              trackEvent(supporter ? 'bmc_supporter_confirm' : 'bmc_modal_close', {});
+              if (supporter) {
+                try { localStorage.setItem('bmc_supporter_cooldown', String(Date.now())); } catch {}
+              }
+              try { localStorage.removeItem('bmc_session_start'); } catch {}
+            }}
+          />
+        </React.Suspense>
+      )}
 
       <AppOnboardingLayer
         onboarding={onboarding}
