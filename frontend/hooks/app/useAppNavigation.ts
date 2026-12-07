@@ -214,6 +214,15 @@ export function useAppNavigation(): UseAppNavigationReturn {
     setTargetHistoryDate(null);
   }, []);
 
+  const clearHighlightedExercise = useCallback(() => {
+    setHighlightedExercise(null);
+  }, []);
+
+  const clearInitialMuscleForAnalysis = useCallback(() => {
+    setInitialMuscleForAnalysis(null);
+    setInitialWeeklySetsWindow(null);
+  }, []);
+
   const handleSelectTab = useCallback((tab: Tab) => {
     setHighlightedExercise(null);
     setInitialMuscleForAnalysis(null);
@@ -235,10 +244,7 @@ export function useAppNavigation(): UseAppNavigationReturn {
     handleDayClick,
     handleTargetDateConsumed,
     handleSelectTab,
-    clearHighlightedExercise: () => setHighlightedExercise(null),
-    clearInitialMuscleForAnalysis: () => {
-      setInitialMuscleForAnalysis(null);
-      setInitialWeeklySetsWindow(null);
-    },
+    clearHighlightedExercise,
+    clearInitialMuscleForAnalysis,
   };
 }

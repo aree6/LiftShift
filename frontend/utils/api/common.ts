@@ -142,3 +142,30 @@ export const parseRetryAfterSeconds = (value: string | null | undefined): number
   }
   return null;
 };
+
+
+export const BACKEND_TIMEOUT_MS = (() => {
+  const raw = Number(import.meta.env.VITE_BACKEND_TIMEOUT_MS ?? 135_000);
+  return Number.isFinite(raw) && raw > 0 ? raw : 135_000;
+})();
+
+export const fetchWithTimeout = async (
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  timeoutMs: number = BACKEND_TIMEOUT_MS,
+): Promise<Response> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } catch (err) {
+    if ((err as any)?.name === 'AbortError') {
+      const timeoutErr = new Error(`Request timed out after ${timeoutMs}ms`);
+      (timeoutErr as any).statusCode = 408;
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+};

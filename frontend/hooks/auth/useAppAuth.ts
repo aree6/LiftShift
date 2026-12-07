@@ -149,6 +149,9 @@ export function useAppAuth({
       runCsvImport(handlerDeps, file, platform, unitOverride),
     [handlerDeps]
   );
+  const clearHevyLoginError = useCallback(() => setHevyLoginError(null), []);
+  const clearLyfatLoginError = useCallback(() => setLyfatLoginError(null), []);
+  const clearCsvImportError = useCallback(() => setCsvImportError(null), []);
 
   return {
     hevyLoginError,
@@ -167,8 +170,8 @@ export function useAppAuth({
     handleLyfatSyncSaved,
     handleLyfatLogin,
     processFile,
-    clearHevyLoginError: () => setHevyLoginError(null),
-    clearLyfatLoginError: () => setLyfatLoginError(null),
-    clearCsvImportError: () => setCsvImportError(null),
+    clearHevyLoginError,
+    clearLyfatLoginError,
+    clearCsvImportError,
   };
 }

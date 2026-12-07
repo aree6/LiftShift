@@ -130,8 +130,6 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 showTransparency={showTransparency}
                 darkBgChoice={darkBgChoice}
                 onDarkBgChoiceChange={onDarkBgChoiceChange}
-                lightBgChoice={lightBgChoice}
-                onLightBgChoiceChange={onLightBgChoiceChange}
               />
               <SecondarySetMultiplierSection
                 secondarySetMultiplier={secondarySetMultiplier}
