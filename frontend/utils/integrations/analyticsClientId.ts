@@ -12,18 +12,26 @@ const generateId = (): string => {
   return `ls_${Date.now().toString(16)}_${rand()}_${rand()}`;
 };
 
+let cachedClientId: string | null = null;
+
 export const getAnalyticsClientId = (): string => {
   if (typeof window === 'undefined') return 'server';
+  if (cachedClientId) return cachedClientId;
 
   try {
     const existing = window.localStorage.getItem(STORAGE_KEY);
-    if (existing && existing.trim()) return existing;
+    if (existing && existing.trim()) {
+      cachedClientId = existing;
+      return existing;
+    }
 
     const next = generateId();
+    cachedClientId = next;
     window.localStorage.setItem(STORAGE_KEY, next);
     return next;
   } catch {
-    return generateId();
+    cachedClientId = generateId();
+    return cachedClientId;
   }
 };
 

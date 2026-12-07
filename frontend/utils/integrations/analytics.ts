@@ -12,6 +12,49 @@ let posthogInitPromise: Promise<void> | null = null;
 let queuedPosthogCaptures: PosthogCapture[] = [];
 let queuedPosthogRegisters: AnalyticsProperties | null = null;
 let queuedPosthogIdentify: PosthogIdentify | null = null;
+// Analytics initialization is deferred until idle (see util/integrations/ga.ts)
+// so posthog-js + GA scripts/requests don't compete with first paint. Events
+// and context emitted before then are queued and flushed by initAnalytics.
+let analyticsStartRequested = false;
+let queuedGaEvents: Array<{ name: string; properties: AnalyticsProperties }> = [];
+
+const enqueueGaEvent = (name: string, properties: AnalyticsProperties): void => {
+  queuedGaEvents.push({ name, properties });
+  if (queuedGaEvents.length > 100) queuedGaEvents = queuedGaEvents.slice(-100);
+};
+
+const dispatchGaEvent = (name: string, properties: AnalyticsProperties): void => {
+  const gaId = getGaMeasurementId();
+  if (!gaId) return;
+  if (!analyticsStartRequested) {
+    enqueueGaEvent(name, properties);
+    return;
+  }
+  ensureGtagLoaded(gaId);
+  const gtag = (window as any).gtag;
+  if (typeof gtag === 'function') {
+    try {
+      gtag('event', name, properties);
+    } catch {
+      // ignore
+    }
+  }
+};
+
+const flushGaEvents = (): void => {
+  if (queuedGaEvents.length === 0) return;
+  const gtag = (window as any).gtag;
+  if (typeof gtag !== 'function') return;
+  const queued = queuedGaEvents;
+  queuedGaEvents = [];
+  for (const item of queued) {
+    try {
+      gtag('event', item.name, item.properties);
+    } catch {
+      // ignore
+    }
+  }
+};
 
 const shouldEnableAnalytics = (): boolean => {
   const disabled = String(import.meta.env.VITE_ANALYTICS_DISABLED ?? '').trim();
@@ -140,7 +183,7 @@ const ensurePosthogInitialized = (): void => {
     });
 };
 
-const ensureGtagLoaded = (measurementId: string) => {
+function ensureGtagLoaded(measurementId: string) {
   if (typeof window === 'undefined') return;
   (window as any).dataLayer = (window as any).dataLayer || [];
   (window as any).gtag = (window as any).gtag || function () {
@@ -161,7 +204,7 @@ const ensureGtagLoaded = (measurementId: string) => {
     cookie_domain: getCookieDomain(),
     cookie_update: false,
   });
-};
+}
 
 const getCommonProperties = (): AnalyticsProperties => {
   return {
@@ -178,8 +221,13 @@ export const initAnalytics = (): void => {
 
   if (!shouldEnableAnalytics()) return;
 
+  analyticsStartRequested = true;
+
   const gaId = getGaMeasurementId();
-  if (gaId) ensureGtagLoaded(gaId);
+  if (gaId) {
+    ensureGtagLoaded(gaId);
+    flushGaEvents();
+  }
 
   ensurePosthogInitialized();
 
@@ -333,19 +381,14 @@ export const trackPageView = (path: string, properties?: AnalyticsProperties): v
   const common = getCommonProperties();
   const merged = { ...common, ...(properties || {}) };
 
-  const gaId = getGaMeasurementId();
-  if (gaId) ensureGtagLoaded(gaId);
-  const gtag = (window as any).gtag;
-  if (gaId && typeof gtag === 'function') {
-    gtag('event', 'page_view', {
-      page_title: document.title,
-      page_location: `${window.location.origin}${path}`,
-      page_path: path,
-      ...merged,
-    });
-  }
+  dispatchGaEvent('page_view', {
+    page_title: document.title,
+    page_location: `${window.location.origin}${path}`,
+    page_path: path,
+    ...merged,
+  });
 
-  ensurePosthogInitialized();
+  if (analyticsStartRequested) ensurePosthogInitialized();
 
   const phProps = { ...merged, path };
   if (posthogClient?.capture) {
@@ -367,14 +410,9 @@ export const trackEvent = (name: string, properties?: AnalyticsProperties): void
   const common = getCommonProperties();
   const merged = { ...common, ...(properties || {}) };
 
-  const gaId = getGaMeasurementId();
-  if (gaId) ensureGtagLoaded(gaId);
-  const gtag = (window as any).gtag;
-  if (gaId && typeof gtag === 'function') {
-    gtag('event', name, merged);
-  }
+  dispatchGaEvent(name, merged);
 
-  ensurePosthogInitialized();
+  if (analyticsStartRequested) ensurePosthogInitialized();
 
   if (posthogClient?.capture) {
     try {
@@ -391,7 +429,7 @@ export const trackEvent = (name: string, properties?: AnalyticsProperties): void
 export const setContext = (properties: AnalyticsProperties): void => {
   if (!shouldEnableAnalytics()) return;
 
-  ensurePosthogInitialized();
+  if (analyticsStartRequested) ensurePosthogInitialized();
   if (posthogClient?.register) {
     try {
       posthogClient.register(properties);
@@ -413,7 +451,7 @@ export const identifyUser = (
 
   const trimmedId = distinctId.trim();
 
-  ensurePosthogInitialized();
+  if (analyticsStartRequested) ensurePosthogInitialized();
 
   if (posthogClient?.identify) {
     try {
@@ -428,6 +466,7 @@ export const identifyUser = (
 
 export const resetUser = (): void => {
   if (!shouldEnableAnalytics()) return;
+  if (!analyticsStartRequested) return;
 
   ensurePosthogInitialized();
   if (posthogClient?.reset) {
