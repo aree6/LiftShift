@@ -107,6 +107,7 @@ export const lyfatValidateApiKey = async (apiKey: string): Promise<boolean> => {
     const res = await fetch(`${LYFTA_BASE_URL}/api/v1/exercises?limit=1`, {
       method: 'GET',
       headers: buildHeaders(apiKey),
+      signal: timeoutSignal(20_000),
     });
 
     if (res.status === 200) return true;
@@ -119,31 +120,40 @@ export const lyfatValidateApiKey = async (apiKey: string): Promise<boolean> => {
   }
 };
 
+const LYFTA_PAGE_CONCURRENCY = 4;
+const LYFTA_MAX_PAGES = 500;
+
 export const lyfatGetAllWorkouts = async (apiKey: string): Promise<{ workouts: LyfatGetWorkoutsResponse['workouts']; truncated: boolean }> => {
   const allWorkouts: LyfatGetWorkoutsResponse['workouts'] = [];
-  let page = 1;
-  let hasMore = true;
   // Safety cap: total_pages is server-controlled; never loop unbounded.
   // Truncation is surfaced (not silent) so callers can say so.
-  const MAX_PAGES = 500;
-  let truncated = false;
-
-  while (hasMore && page <= MAX_PAGES) {
-    const response = await lyfatGetWorkouts(apiKey, { limit: 100, page });
-    if (!Array.isArray(response.workouts)) {
-      throw new Error('Invalid response from Lyfta API');
-    }
-    allWorkouts.push(...response.workouts);
-
-    if (page >= response.total_pages) {
-      hasMore = false;
-    } else {
-      page++;
-    }
+  const first = await lyfatGetWorkouts(apiKey, { limit: 100, page: 1 });
+  if (!Array.isArray(first.workouts)) {
+    throw new Error('Invalid response from Lyfta API');
   }
-  if (hasMore) truncated = true;
+  allWorkouts.push(...first.workouts);
 
-  return { workouts: allWorkouts, truncated };
+  const totalPages = Math.max(1, Number(first.total_pages ?? 1) || 1);
+  const lastPage = Math.min(totalPages, LYFTA_MAX_PAGES);
+  let page = 2;
+  while (page <= lastPage) {
+    const batch: number[] = [];
+    while (batch.length < LYFTA_PAGE_CONCURRENCY && page + batch.length <= lastPage) {
+      batch.push(page + batch.length);
+    }
+    const responses = await Promise.all(
+      batch.map((pageNumber) => lyfatGetWorkouts(apiKey, { limit: 100, page: pageNumber })),
+    );
+    for (const response of responses) {
+      if (!Array.isArray(response.workouts)) {
+        throw new Error('Invalid response from Lyfta API');
+      }
+      allWorkouts.push(...response.workouts);
+    }
+    page += batch.length;
+  }
+
+  return { workouts: allWorkouts, truncated: totalPages > LYFTA_MAX_PAGES };
 };
 
 export const lyfatGetWorkoutSummaries = async (
@@ -191,6 +201,7 @@ export const lyfatGetExerciseWeightUnit = async (
     const res = await fetch(`${LYFTA_BASE_URL}/api/v1/exercises/progress?${params.toString()}`, {
       method: 'GET',
       headers: buildHeaders(apiKey),
+      signal: timeoutSignal(20_000),
     });
     if (!res.ok) return null;
     const json = (await res.json()) as LyfatGetExerciseProgressResponse;
@@ -225,27 +236,31 @@ export const lyfatGetExerciseWeightUnits = async (
 
 export const lyfatGetAllWorkoutSummaries = async (apiKey: string): Promise<{ summaries: LyfatGetWorkoutSummaryResponse['workouts']; truncated: boolean }> => {
   const allSummaries: LyfatGetWorkoutSummaryResponse['workouts'] = [];
-  let page = 1;
-  let hasMore = true;
-  // Safety cap: total_pages is server-controlled; never loop unbounded.
-  // Truncation is surfaced (not silent) so callers can say so.
-  const MAX_PAGES = 500;
-  let truncated = false;
-
-  while (hasMore && page <= MAX_PAGES) {
-    const response = await lyfatGetWorkoutSummaries(apiKey, { limit: 1000, page });
-    if (!Array.isArray(response.workouts)) {
-      throw new Error('Invalid response from Lyfta API');
-    }
-    allSummaries.push(...response.workouts);
-
-    if (page >= response.total_pages) {
-      hasMore = false;
-    } else {
-      page++;
-    }
+  const first = await lyfatGetWorkoutSummaries(apiKey, { limit: 1000, page: 1 });
+  if (!Array.isArray(first.workouts)) {
+    throw new Error('Invalid response from Lyfta API');
   }
-  if (hasMore) truncated = true;
+  allSummaries.push(...first.workouts);
 
-  return { summaries: allSummaries, truncated };
+  const totalPages = Math.max(1, Number(first.total_pages ?? 1) || 1);
+  const lastPage = Math.min(totalPages, LYFTA_MAX_PAGES);
+  let page = 2;
+  while (page <= lastPage) {
+    const batch: number[] = [];
+    while (batch.length < LYFTA_PAGE_CONCURRENCY && page + batch.length <= lastPage) {
+      batch.push(page + batch.length);
+    }
+    const responses = await Promise.all(
+      batch.map((pageNumber) => lyfatGetWorkoutSummaries(apiKey, { limit: 1000, page: pageNumber })),
+    );
+    for (const response of responses) {
+      if (!Array.isArray(response.workouts)) {
+        throw new Error('Invalid response from Lyfta API');
+      }
+      allSummaries.push(...response.workouts);
+    }
+    page += batch.length;
+  }
+
+  return { summaries: allSummaries, truncated: totalPages > LYFTA_MAX_PAGES };
 };

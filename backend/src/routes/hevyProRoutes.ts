@@ -48,14 +48,14 @@ export const createHevyProRouter = (opts: {
       // Hash the credential so the raw API key is never retained in memory.
       const keyId = createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
       const cacheKey = `hevyProSets:${keyId}`;
-      const { workouts, sets, truncated } = await getCachedResponse(cacheKey, async () => {
+      const { workoutCount, sets, truncated } = await getCachedResponse(cacheKey, async () => {
         const { workouts, truncated } = await hevyProGetAllWorkouts(apiKey);
         const sets = mapHevyProWorkoutsToWorkoutSets(workouts);
-        return { workouts, sets, truncated };
+        return { workoutCount: workouts.length, sets, truncated };
       });
 
       const durationMs = Date.now() - startedAt;
-      res.json({ sets, meta: { workouts: workouts.length, truncated }, username });
+      res.json({ sets, meta: { workouts: workoutCount, truncated }, username });
 
       // Logging only — must not block the response (geo lookup adds 1 RTT).
       void (async () => {

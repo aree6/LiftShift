@@ -46,19 +46,23 @@ export const createLyftaRouter = (opts: {
       // not share a cache entry.
       const keyId = createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
       const cacheKey = `lyftaSets:${keyId}:${weightUnit}`;
-      const { workouts, sets, truncated } = await getCachedResponse(cacheKey, async () => {
+      const { workoutCount, username, sets, truncated } = await getCachedResponse(cacheKey, async () => {
         const [{ workouts, truncated: workoutsTruncated }, { summaries, truncated: summariesTruncated }] = await Promise.all([
           lyfatGetAllWorkouts(apiKey),
           lyfatGetAllWorkoutSummaries(apiKey),
         ]);
 
         const sets = mapLyfataWorkoutsToWorkoutSets(workouts, summaries, weightUnit);
-        return { workouts, sets, truncated: workoutsTruncated || summariesTruncated };
+        return {
+          workoutCount: workouts.length,
+          username: workouts[0]?.user?.username || 'unknown',
+          sets,
+          truncated: workoutsTruncated || summariesTruncated,
+        };
       });
 
       const durationMs = Date.now() - startedAt;
-      const username = workouts[0]?.user?.username || 'unknown';
-      res.json({ sets, meta: { workouts: workouts.length, truncated }, username });
+      res.json({ sets, meta: { workouts: workoutCount, truncated }, username });
 
       // Logging only — must not block the response (geo lookup adds 1 RTT).
       void (async () => {
