@@ -23,6 +23,8 @@ import { CSV_TO_SVG_MUSCLE_MAP_LOWERCASE } from '../mapping/muscleCsvMappings';
 import { DETAILED_SVG_ID_TO_MUSCLE_ID } from '../mapping/muscleSvgMappings';
 import { MUSCLE_NAMES, type MuscleId } from '../mapping/muscleIds';
 import { analyzeExerciseTrendCore, type ExerciseTrendCoreResult } from '../../analysis/exerciseTrend/exerciseTrendCore';
+import { toLocalDateKey } from '../../date/dateKeys';
+import { toLocalDateKey } from '../../date/dateKeys';
 
 /**
  * Map a raw muscle name (from exercise assets) to muscle IDs.
@@ -538,7 +540,7 @@ export function calculateHypertrophyScoresWithExerciseTrends(
   const weeks = windowDays / 7;
   const windowEnd = effectiveNow; // upper bound
 
-  // Build exercise → muscles mapping (from window-filtered data)
+  // Build exercise → muscles mapping and per-muscle set buckets in one pass.
   const exerciseToMuscles = new Map<string, Set<string>>();
   const inWindow = (s: WorkoutSet) =>
     s.parsedDate && s.parsedDate >= windowStart && s.parsedDate <= windowEnd;
@@ -548,38 +550,33 @@ export function calculateHypertrophyScoresWithExerciseTrends(
     for (const mId of ids) target.add(mId);
   };
 
-  for (const set of parsedData) {
-    if (isWarmupSet(set) || getWeeklyVolumeSetWeight(set) <= 0) continue;
-    if (!inWindow(set)) continue;
-    const name = (set.exercise_title || '').toLowerCase().trim();
-    if (exerciseToMuscles.has(name)) continue;
-
-    const asset = lookupAsset(set.exercise_title || '', assetsMap, lowerMap);
-    if (!asset) continue;
-
-    const ids = new Set<string>();
-    const primaries = String(asset.primary_muscle ?? '').split(',').map(s => s.trim()).filter(Boolean);
-    const secondaries = String(asset.secondary_muscle ?? '').split(',').map(s => s.trim()).filter(Boolean);
-    if (primaries.length === 0 && secondaries.length > 0) primaries.push(secondaries[0]);
-
-    for (const raw of primaries) setToAllMuscles(raw, ids);
-    for (const raw of secondaries) setToAllMuscles(raw, ids);
-
-    if (ids.size > 0) exerciseToMuscles.set(name, ids);
-  }
-
-  // Frequency + set counting: count sets per (muscle, date) and per (muscle, exercise)
   const muscleDaySets = new Map<string, Map<string, number>>();
   const muscleExerciseSets = new Map<string, Map<string, number>>(); // muscleId -> (exerciseName -> setCount)
   const muscleTotalSets = new Map<string, number>(); // muscleId -> total set count
+
   for (const set of parsedData) {
     const setFactor = getWeeklyVolumeSetWeight(set);
     if (isWarmupSet(set) || setFactor <= 0) continue;
     if (!inWindow(set)) continue;
     const name = (set.exercise_title || '').toLowerCase().trim();
-    const muscleIds = exerciseToMuscles.get(name);
-    if (!muscleIds) continue;
-    const dateStr = set.parsedDate!.toISOString().slice(0, 10);
+
+    let muscleIds = exerciseToMuscles.get(name);
+    if (!muscleIds) {
+      const asset = lookupAsset(set.exercise_title || '', assetsMap, lowerMap);
+      if (!asset) continue;
+
+      muscleIds = new Set<string>();
+      const primaries = String(asset.primary_muscle ?? '').split(',').map(s => s.trim()).filter(Boolean);
+      const secondaries = String(asset.secondary_muscle ?? '').split(',').map(s => s.trim()).filter(Boolean);
+      if (primaries.length === 0 && secondaries.length > 0) primaries.push(secondaries[0]);
+
+      for (const raw of primaries) setToAllMuscles(raw, muscleIds);
+      for (const raw of secondaries) setToAllMuscles(raw, muscleIds);
+      if (muscleIds.size === 0) continue;
+      exerciseToMuscles.set(name, muscleIds);
+    }
+
+    const dateStr = toLocalDateKey(set.parsedDate!);
     for (const mId of muscleIds) {
       let dayMap = muscleDaySets.get(mId);
       if (!dayMap) { dayMap = new Map(); muscleDaySets.set(mId, dayMap); }
