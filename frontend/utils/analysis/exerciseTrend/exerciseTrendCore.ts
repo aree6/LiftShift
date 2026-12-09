@@ -84,11 +84,39 @@ export interface ExerciseTrendCoreResult {
   };
 }
 
+const trendCoreCache = new WeakMap<ExerciseStats, Map<string, ExerciseTrendCoreResult>>();
+
 export const analyzeExerciseTrendCore = (
   stats: ExerciseStats,
   options?: { trendMode?: ExerciseTrendMode; summarizedHistory?: ExerciseSessionEntry[] }
 ): ExerciseTrendCoreResult => {
   const trendMode: ExerciseTrendMode = options?.trendMode ?? 'reactive';
+  // Without a caller-supplied history, result is a pure function of stats + mode.
+  // Dashboard/muscle/summary/plateau callers share the same stats object, so
+  // cache to avoid re-summarizing and re-analyzing each exercise 2-4 times.
+  let cache: Map<string, ExerciseTrendCoreResult> | null = null;
+  if (!options?.summarizedHistory) {
+    cache = trendCoreCache.get(stats) ?? null;
+    if (!cache) {
+      cache = new Map();
+      trendCoreCache.set(stats, cache);
+    }
+    const cached = cache.get(trendMode);
+    if (cached) return cached;
+  }
+  const result = computeExerciseTrendCore(stats, options, trendMode);
+  if (cache) {
+    if (cache.size >= 4) cache.clear();
+    cache.set(trendMode, result);
+  }
+  return result;
+};
+
+const computeExerciseTrendCore = (
+  stats: ExerciseStats,
+  options: { trendMode?: ExerciseTrendMode; summarizedHistory?: ExerciseSessionEntry[] } | undefined,
+  trendMode: ExerciseTrendMode
+): ExerciseTrendCoreResult => {
   const loadProgressionDirection = getLoadProgressionDirection(stats.name);
   const isLowerWeightBetter = loadProgressionDirection === 'lower';
   const history = options?.summarizedHistory ?? summarizeExerciseHistory(stats.history, { exerciseName: stats.name });
