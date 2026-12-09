@@ -348,6 +348,8 @@ function PhoneSlideshow() {
   const startAutoAdvance = React.useCallback(() => {
     if (timerRef.current) return;
     timerRef.current = setInterval(() => {
+      // Don't run the slide cycle / enter-exit animations in a hidden tab.
+      if (typeof document !== 'undefined' && document.hidden) return;
       const prev = imagesRef.current;
       let next = cursorRef.current % total;
       let attempts = 0;
