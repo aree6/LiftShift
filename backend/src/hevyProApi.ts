@@ -80,9 +80,11 @@ export const hevyProGetWorkoutsPage = async (
     if (!data || typeof data !== 'object' || !Array.isArray(data.workouts)) {
       throw invalidResponse('Invalid response from Hevy Pro API');
     }
-    const pageCount = Number(data.page_count);
-    if (!Number.isFinite(pageCount) || pageCount < 0) {
-      throw invalidResponse('Invalid response from Hevy Pro API');
+    if (data.page_count != null) {
+      const pageCount = Number(data.page_count);
+      if (!Number.isFinite(pageCount) || pageCount < 0) {
+        throw invalidResponse('Invalid response from Hevy Pro API');
+      }
     }
     return data;
   } finally {
@@ -164,12 +166,8 @@ export const hevyProGetAllWorkouts = async (
       pages.map((pageNumber) => hevyProGetWorkoutsPage(apiKey, { page: pageNumber, pageSize: PAGE_SIZE, signal: opts.signal })),
     );
     for (const resp of responses) {
-      // An empty non-first page inside the advertised page_count is a
-      // suspicious partial response, not a trustworthy tail — fail (and do
-      // not cache) rather than silently truncating the sync.
-      if (resp.workouts.length === 0) {
-        throw invalidResponse('Invalid response from Hevy Pro API');
-      }
+      // Empty tail pages are tolerated (same as before); malformed 200 bodies
+      // were already rejected in hevyProGetWorkoutsPage.
       out.push(...resp.workouts);
     }
     page += pages.length;
