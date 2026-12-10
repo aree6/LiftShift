@@ -95,20 +95,10 @@ const interpolateText = (text: string, templateVars?: Record<string, string | nu
   if (!templateVars) return text;
   let result = text;
   for (const [key, value] of Object.entries(templateVars)) {
-    result = result.replace(new RegExp(`\\{${key}\\}`, 'g'), String(value));
+    result = result.split(`{${key}}`).join(String(value));
   }
   return result;
 };
-
-const interpolateOptions = (
-  options: SetCommentaryOptions,
-  templateVars?: Record<string, string | number>
-): SetCommentaryOptions => ({
-  shortMessages: options.shortMessages.map((m) => interpolateText(m, templateVars)),
-  tooltips: options.tooltips.map((m) => interpolateText(m, templateVars)),
-  whyLines: options.whyLines?.map((m) => interpolateText(m, templateVars)),
-  improveLines: options.improveLines?.map((m) => interpolateText(m, templateVars)),
-});
 
 const pickLines = (seed: string, lines: readonly string[] | undefined, count: number): string[] => {
   if (!lines || lines.length === 0 || count <= 0) return [];
@@ -123,6 +113,24 @@ const pickLines = (seed: string, lines: readonly string[] | undefined, count: nu
   return selected;
 };
 
+const pickInterpolatedLines = (
+  seed: string,
+  lines: readonly string[] | undefined,
+  count: number,
+  templateVars?: Record<string, string | number>
+): string[] => {
+  if (!lines || lines.length === 0 || count <= 0) return [];
+  if (lines.length <= count) return lines.map((line) => interpolateText(line, templateVars));
+
+  const startIdx = pickDeterministicIndex(seed, lines.length);
+  const selected: string[] = [];
+  for (let i = 0; i < lines.length && selected.length < count; i++) {
+    const candidate = interpolateText(lines[(startIdx + i) % lines.length], templateVars);
+    if (!selected.includes(candidate)) selected.push(candidate);
+  }
+  return selected;
+};
+
 export const resolveSetCommentary = (
   scenario: SetScenario,
   seedBase: string,
@@ -132,39 +140,26 @@ export const resolveSetCommentary = (
 ): ResolvedSetCommentary => {
   const typeOverride = setTypeId ? getSetTypeOverride(setTypeId, scenario) : null;
   const baseOptions = typeOverride ?? scenarioOptions[scenario];
-  const scenarioCommentary = interpolateOptions(baseOptions, templateVars);
   const whyCount = options?.whyCount ?? 2;
   const improveCount = options?.improveCount ?? 2;
   const typeSeed = setTypeId ? `${seedBase}|${setTypeId}` : seedBase;
 
+  // Pick the deterministic messages/lines first, then interpolate only the
+  // handful that are actually returned (previously interpolated every string
+  // in the scenario's message library on every set transition).
   return {
-    shortMessage: pickDeterministic(`${typeSeed}|short`, scenarioCommentary.shortMessages),
-    tooltip: pickDeterministic(`${typeSeed}|tooltip`, scenarioCommentary.tooltips),
-    whyLines: pickLines(`${typeSeed}|why`, scenarioCommentary.whyLines, whyCount),
-    improveLines: pickLines(`${typeSeed}|improve`, scenarioCommentary.improveLines, improveCount),
+    shortMessage: interpolateText(pickDeterministic(`${typeSeed}|short`, baseOptions.shortMessages), templateVars),
+    tooltip: interpolateText(pickDeterministic(`${typeSeed}|tooltip`, baseOptions.tooltips), templateVars),
+    whyLines: pickInterpolatedLines(`${typeSeed}|why`, baseOptions.whyLines, whyCount, templateVars),
+    improveLines: pickInterpolatedLines(`${typeSeed}|improve`, baseOptions.improveLines, improveCount, templateVars),
   };
 };
 
-export const getPromoteMessage = (seedBase: string, templateVars: Record<string, string | number>): string => {
-  let message = pickDeterministic(`${seedBase}|promote`, PROMOTE_INCREASE_WEIGHT);
-  for (const [key, value] of Object.entries(templateVars)) {
-    message = message.replace(new RegExp(`\\{${key}\\}`, 'g'), String(value));
-  }
-  return message;
-};
+export const getPromoteMessage = (seedBase: string, templateVars: Record<string, string | number>): string =>
+  interpolateText(pickDeterministic(`${seedBase}|promote`, PROMOTE_INCREASE_WEIGHT), templateVars);
 
-export const getDemoteTooHeavyMessage = (seedBase: string, templateVars: Record<string, string | number>): string => {
-  let message = pickDeterministic(`${seedBase}|demote_heavy`, DEMOTE_TOO_HEAVY);
-  for (const [key, value] of Object.entries(templateVars)) {
-    message = message.replace(new RegExp(`\\{${key}\\}`, 'g'), String(value));
-  }
-  return message;
-};
+export const getDemoteTooHeavyMessage = (seedBase: string, templateVars: Record<string, string | number>): string =>
+  interpolateText(pickDeterministic(`${seedBase}|demote_heavy`, DEMOTE_TOO_HEAVY), templateVars);
 
-export const getDemoteInconsistentMessage = (seedBase: string, templateVars: Record<string, string | number>): string => {
-  let message = pickDeterministic(`${seedBase}|demote_inconsistent`, DEMOTE_INCONSISTENT);
-  for (const [key, value] of Object.entries(templateVars)) {
-    message = message.replace(new RegExp(`\\{${key}\\}`, 'g'), String(value));
-  }
-  return message;
-};
+export const getDemoteInconsistentMessage = (seedBase: string, templateVars: Record<string, string | number>): string =>
+  interpolateText(pickDeterministic(`${seedBase}|demote_inconsistent`, DEMOTE_INCONSISTENT), templateVars);

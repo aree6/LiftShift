@@ -6,7 +6,7 @@ import { getExerciseStats } from '../analysis/core';
 import { buildHistorySessions } from '../../components/historyView/utils';
 import { calculateStreakInfo, calculatePRInsights } from '../analysis/insights';
 import { computeWeeklySetsDashboardData } from '../muscle/analytics';
-import { getMuscleVolumeTimeSeries } from '../muscle/analytics';
+import { getMuscleVolumeTimeSeries, getMuscleVolumeTimeSeriesDetailed } from '../muscle/analytics';
 import type { WeeklySetsWindow, WeeklySetsGrouping } from '../muscle/analytics';
 
 /**
@@ -95,11 +95,13 @@ export const prefetchMuscleData = (
       { ttl: PREFETCH_TTL }
     );
 
-    // Prefetch muscle series for muscles
+    // Prefetch detailed muscle series for the per-muscle trend chart.
+    // Must match dashboard's getMuscleVolumeTimeSeriesDetailed: writing group
+    // data under the muscles cache key poisoned the detailed chart for 10min.
     computationCache.getOrCompute(
       muscleCacheKeys.muscleSeries(filterCacheKey, 'muscles', secondarySetMultiplier),
       data,
-      () => getMuscleVolumeTimeSeries(data, assetsMap, 'weekly', secondarySetMultiplier),
+      () => getMuscleVolumeTimeSeriesDetailed(data, assetsMap, 'weekly', secondarySetMultiplier),
       { ttl: PREFETCH_TTL }
     );
   } catch (e) {
