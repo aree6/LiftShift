@@ -4,6 +4,7 @@ import { hevyProGetAllWorkouts, hevyProGetUserInfo, hevyProValidateApiKey } from
 import { mapHevyProWorkoutsToWorkoutSets } from '../mapHevyProWorkoutsToWorkoutSets';
 import { getClientIP, getCountryFromIP } from '../geoLocation';
 import { publicErrorMessage } from '../safeError';
+import { createCloseAbort } from '../abortSignal';
 
 const formatDuration = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
@@ -40,18 +41,28 @@ export const createHevyProRouter = (opts: {
     if (!apiKey) return res.status(400).json({ error: 'Missing apiKey' });
 
     const startedAt = Date.now();
+    const closeAbort = createCloseAbort(res);
 
     try {
-      const userInfo = await hevyProGetUserInfo(apiKey);
-      const username = extractUsernameFromUrl(userInfo.data.url);
-
       // Hash the credential so the raw API key is never retained in memory.
       const keyId = createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
       const cacheKey = `hevyProSets:${keyId}`;
-      const { workoutCount, sets, truncated } = await getCachedResponse(cacheKey, async () => {
-        const { workouts, truncated } = await hevyProGetAllWorkouts(apiKey);
+      // User info lives inside the cached compute so a cache hit costs zero
+      // upstream round trips (previously /v1/user/info ran on every request
+      // and could fail an otherwise-cached sync).
+      const { workoutCount, sets, truncated, username, userName, userUrl } = await getCachedResponse(cacheKey, async () => {
+        const userInfo = await hevyProGetUserInfo(apiKey, { signal: closeAbort.signal });
+        const username = extractUsernameFromUrl(userInfo.data.url);
+        const { workouts, truncated } = await hevyProGetAllWorkouts(apiKey, { signal: closeAbort.signal });
         const sets = mapHevyProWorkoutsToWorkoutSets(workouts);
-        return { workoutCount: workouts.length, sets, truncated };
+        return {
+          workoutCount: workouts.length,
+          sets,
+          truncated,
+          username,
+          userName: userInfo.data.name || username,
+          userUrl: userInfo.data.url,
+        };
       });
 
       const durationMs = Date.now() - startedAt;
@@ -62,17 +73,20 @@ export const createHevyProRouter = (opts: {
         try {
           const ipCountryCode = await getCountryFromIP(getClientIP(req));
           const countryInfo = ipCountryCode ? `[${ipCountryCode}] ` : '';
-          console.log(`👤 ${userInfo.data.name || username} ${countryInfo}| ${userInfo.data.url} ✅ Sync successful: ${sets.length} sets (${formatDuration(durationMs)})`);
+          console.log(`👤 ${userName} ${countryInfo}| ${userUrl} ✅ Sync successful: ${sets.length} sets (${formatDuration(durationMs)})`);
         } catch {
           // Silent fail
         }
       })();
     } catch (err) {
+      if (res.writableEnded || (res as any).destroyed) return;
       const status = (err as any).statusCode ?? 500;
       const message = (err as Error).message || 'Failed to fetch sets';
       const durationMs = Date.now() - startedAt;
       console.error(`❌ Hevy Pro sync failed (${formatDuration(durationMs)}): ${message}`);
       res.status(status).json({ error: publicErrorMessage(status, message, 'Failed to fetch sets') });
+    } finally {
+      closeAbort.cleanup();
     }
   });
 

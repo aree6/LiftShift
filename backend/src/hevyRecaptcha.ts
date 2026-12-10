@@ -114,9 +114,17 @@ const scheduleIdleClose = (): void => {
   clearIdleCloseTimer();
   if (!browser) return;
   if (!Number.isFinite(BROWSER_IDLE_CLOSE_MS) || BROWSER_IDLE_CLOSE_MS <= 0) return;
-  if (activePages.size > 0) return;
+  if (activePages.size > 0 || pageWaiters.length > 0 || pageCreationReservations > 0) return;
 
+  // Capture the browser generation this timer belongs to: if it fires after
+  // a recycle/disconnect/relaunch, it must not close the replacement.
+  const scheduledBrowser = browser;
   idleCloseTimer = setTimeout(() => {
+    idleCloseTimer = null;
+    if (browser !== scheduledBrowser || !browser) return;
+    // Re-check at fire time: a login/warmup may have claimed the slot after
+    // this timer was scheduled (acquire also clears the timer, belt-and-braces).
+    if (activePages.size > 0 || pageWaiters.length > 0 || pageCreationReservations > 0) return;
     void closeBrowser('idle_timeout').catch((err) => {
       console.warn(`⚠️ Browser idle close failed:`, safeErrorMessage(err));
     });
@@ -195,6 +203,52 @@ const closePage = async (p: Page, reason: string): Promise<void> => {
       // Silent fail
     }
   }
+};
+
+const wakeNextPageWaiter = (): void => {
+  const waiter = pageWaiters.shift();
+  if (waiter) waiter();
+};
+
+// Close a page that must never be parked as standby (aborted, errored, or
+// wedged), then hand the freed slot to exactly one waiter / arm idle-close
+// exactly like releasePage does for healthy pages.
+const discardPage = async (p: Page, reason: string): Promise<void> => {
+  await closePage(p, reason);
+  if (activePages.size === 0) {
+    scheduleIdleClose();
+  }
+  wakeNextPageWaiter();
+};
+
+// A crashed/disconnected browser invalidates every tracked page. Reset all
+// session state (and drop the profile dir) so the next acquire launches
+// cleanly instead of counting stale pages against the single slot forever.
+// Intentional closeBrowser() nulls `browser` first, so this is a no-op then.
+const handleBrowserDisconnected = (disconnectedBrowser: Browser, profileDir: string | null): void => {
+  if (browser !== disconnectedBrowser) return;
+  clearIdleCloseTimer();
+  browser = null;
+  browserCreatedAt = 0;
+  browserUseCount = 0;
+  pageCreationReservations = 0;
+  openPages.clear();
+  activePages.clear();
+  standbyPage = null;
+  if (currentProfileDir === profileDir) currentProfileDir = null;
+  if (profileDir) {
+    void removeDirBestEffort(profileDir, 'disconnected');
+  }
+  while (pageWaiters.length > 0) {
+    const waiter = pageWaiters.shift();
+    if (waiter) waiter();
+  }
+};
+
+const attachBrowserDisconnectCleanup = (launched: Browser, profileDir: string): void => {
+  (launched as any).once?.('disconnected', () => {
+    handleBrowserDisconnected(launched, profileDir);
+  });
 };
 
 const closeBrowser = async (reason: string): Promise<void> => {
@@ -303,6 +357,11 @@ const ensureBrowser = async (): Promise<void> => {
     }
 
     if (!browser || !browser.isConnected()) {
+      // A replaced/disconnected browser must not leave stale pages, profile
+      // dirs, or state behind for the next generation to inherit.
+      if (browser) {
+        await closeBrowser('disconnected');
+      }
       // A4: shell-with-full fallback (H1: raw launch throws at the old
       // hevyRecaptcha.ts:206-207 became counted 500s after af5bd7c). Both
       // attempts are logged with flavor (A1); BROWSER_MODE=full still pins
@@ -318,6 +377,7 @@ const ensureBrowser = async (): Promise<void> => {
         browser = await launchBrowserWithFlavor(preferred, attemptedDir);
         browserFlavor = preferred;
         currentProfileDir = attemptedDir;
+        attachBrowserDisconnectCleanup(browser, attemptedDir);
       } catch (launchErr) {
         console.warn(`[Puppeteer] Launch failed flavor=${preferred} gen=${browserGeneration}:`, safeErrorMessage(launchErr));
         if (attemptedDir) await removeDirBestEffort(attemptedDir, 'launch_failed');
@@ -328,6 +388,7 @@ const ensureBrowser = async (): Promise<void> => {
           browser = await launchBrowserWithFlavor(fallback, attemptedDir);
           browserFlavor = fallback;
           currentProfileDir = attemptedDir;
+          attachBrowserDisconnectCleanup(browser, attemptedDir);
           console.log(`[Puppeteer] Fallback launch OK flavor=${fallback} gen=${browserGeneration}`);
         } catch (fallbackErr) {
           console.warn(`[Puppeteer] Fallback launch failed flavor=${fallback} gen=${browserGeneration}:`, safeErrorMessage(fallbackErr));
@@ -351,6 +412,7 @@ const ensureBrowser = async (): Promise<void> => {
 
 const createPage = async (signal?: AbortSignal): Promise<Page> => {
   if (!browser) throw withStage('launch', new Error('Recaptcha browser not available'));
+  const browserAtStart = browser;
   // A1: newPage-stage attribution (H1: raw throw at old hevyRecaptcha.ts:220).
   let page: Page;
   try {
@@ -358,11 +420,9 @@ const createPage = async (signal?: AbortSignal): Promise<Page> => {
   } catch (err) {
     throw withStage('newPage', err);
   }
-  await page.setUserAgent(
-    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-  );
-  page.setDefaultNavigationTimeout(HEADLESS_BROWSER_TIMEOUT_MS);
-  page.setDefaultTimeout(HEADLESS_BROWSER_TIMEOUT_MS);
+  // Track the page immediately: any setup failure below must close it,
+  // otherwise an untracked page leaks (and a tracked-but-dead one would
+  // occupy the only slot in MAX_CONCURRENT_PAGES=1).
   openPages.add(page);
   page.once('close', () => {
     openPages.delete(page);
@@ -370,13 +430,22 @@ const createPage = async (signal?: AbortSignal): Promise<Page> => {
     if (standbyPage === page) standbyPage = null;
   });
   try {
+    if (browser !== browserAtStart || !browser?.isConnected()) {
+      throw withStage('newPage', new Error('Recaptcha browser disconnected during page setup'));
+    }
+    await page.setUserAgent(
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+    );
+    page.setDefaultNavigationTimeout(HEADLESS_BROWSER_TIMEOUT_MS);
+    page.setDefaultTimeout(HEADLESS_BROWSER_TIMEOUT_MS);
     await ensureRecaptchaLoaded(page, false, signal);
   } catch (err) {
     // A page that never became usable must not stay in openPages: with
     // MAX_CONCURRENT_PAGES=1 it would occupy the only slot and make every
     // later login queue until the browser is recycled.
     await closePage(page, 'load_failed');
-    throw err;
+    // Preserves goto/script-wait stages already stamped by the loader.
+    throw withStage('newPage', err);
   }
   return page;
 };
@@ -397,11 +466,27 @@ const acquirePage = async (
     // A5: stranded-work abort — a login whose route already answered (120s
     // race in hevyRoutes.ts) stops here instead of holding the single slot.
     throwIfAborted(signal);
+    // Claim ownership of the session clock: no idle-close may fire while
+    // this acquire (launch/queue/page-load) is in progress.
+    clearIdleCloseTimer();
     await ensureBrowser();
+    throwIfAborted(signal);
+    clearIdleCloseTimer();
+    if (!browser?.isConnected()) {
+      // Browser died/replaced during launch or disconnect cleanup raced us;
+      // loop to relaunch under the in-flight guard instead of handing out
+      // a page from a dead generation.
+      continue;
+    }
 
     if (standbyPage && !activePages.has(standbyPage) && !isPageClosed(standbyPage)) {
       activePages.add(standbyPage);
       return { page: standbyPage, isStandby: true, queueMs: now() - startTime, queuePosition };
+    }
+    if (standbyPage && (activePages.has(standbyPage) || isPageClosed(standbyPage))) {
+      // Stale standby (closed, or claimed by a concurrent holder): drop the
+      // reference if closed so it cannot shadow the slot forever.
+      if (isPageClosed(standbyPage)) standbyPage = null;
     }
 
     if ((openPages.size + pageCreationReservations) < MAX_CONCURRENT_PAGES) {
@@ -419,10 +504,16 @@ const acquirePage = async (
       } finally {
         pageCreationReservations = Math.max(0, pageCreationReservations - 1);
         if (createdPage) {
-          // A5: aborted after creating but before use — release parks the
-          // page as standby (stays warm) and wakes exactly one waiter, so the
-          // abandoned login never strands the single slot.
-          await releasePage(createdPage);
+          if (signal?.aborted) {
+            // Aborted after creating but before use: the page may have a
+            // navigation/evaluate still settling — discard it rather than
+            // parking an untrusted page as standby. discardPage wakes
+            // exactly one waiter so the slot is never stranded.
+            await discardPage(createdPage, 'acquire_aborted');
+          } else {
+            // Healthy page, acquirer bailed for another reason: park warm.
+            await releasePage(createdPage);
+          }
         } else if (!acquired) {
           const waiter = pageWaiters.shift();
           if (waiter) waiter();
@@ -544,6 +635,10 @@ const fetchRecaptchaToken = async (opts: RecaptchaTokenOptions = {}): Promise<Re
   lastLoginAcquiredAt = now();
   const source = isStandby ? 'standby' : 'cold';
 
+  // Healthy pages are parked as standby; any abort/error closes the page
+  // instead, because a hung evaluate/navigation may still be settling on it
+  // and the next login must not inherit a wedged standby.
+  let pageUsable = true;
   try {
     throwIfAborted(opts.signal);
     if (isTokenCacheValid() && tokenCache) {
@@ -552,18 +647,26 @@ const fetchRecaptchaToken = async (opts: RecaptchaTokenOptions = {}): Promise<Re
     const execStart = now();
     let token: string;
     try {
-      token = await executeRecaptcha(page);
-    } catch {
-      throwIfAborted(opts.signal);
-      await ensureRecaptchaLoaded(page, true);
-      token = await executeRecaptcha(page);
+      token = await executeRecaptcha(page, opts.signal);
+    } catch (err) {
+      if (opts.signal?.aborted) throw err;
+      await ensureRecaptchaLoaded(page, true, opts.signal);
+      token = await executeRecaptcha(page, opts.signal);
     }
+    throwIfAborted(opts.signal);
     const executeMs = now() - execStart;
 
     browserUseCount += 1;
     return { token, usedCache: false, source, acquireMs: queueMs, queuePosition, executeMs, ...tokenResultExtras() };
+  } catch (err) {
+    pageUsable = false;
+    throw err;
   } finally {
-    await releasePage(page);
+    if (pageUsable && !opts.signal?.aborted && !isPageClosed(page)) {
+      await releasePage(page);
+    } else {
+      await discardPage(page, opts.signal?.aborted ? 'token_aborted' : 'token_failed');
+    }
   }
 };
 
@@ -613,6 +716,9 @@ export const warmRecaptchaSession = async (): Promise<WarmupResult> => {
 
   const run = async (): Promise<WarmupResult> => {
     try {
+      // Warmup is about to claim (or launch) the single slot: an idle-close
+      // timer armed earlier must never fire underneath it.
+      clearIdleCloseTimer();
       if (activePages.size > 0 || pageWaiters.length > 0) {
         scheduleIdleClose();
         return { source: 'busy', executeMs: 0 };
@@ -623,9 +729,18 @@ export const warmRecaptchaSession = async (): Promise<WarmupResult> => {
       // real login still paid a full cold start while the logs looked healthy.)
       // No contention: we bailed above while any page is active or queued, and
       // MAX_CONCURRENT_PAGES is 1.
-      if (standbyPage && !isPageClosed(standbyPage)) {
+      // Recycle limits apply here too: an over-age/over-use browser (or a
+      // disconnected one) is not reused — fall through to acquirePage, whose
+      // ensureBrowser recycles and relaunches cleanly.
+      if (
+        standbyPage &&
+        !isPageClosed(standbyPage) &&
+        browser?.isConnected() &&
+        !needsBrowserRecycle()
+      ) {
         const page = standbyPage;
         try {
+          clearIdleCloseTimer();
           activePages.add(page);
           let token: string;
           const execStart = now();
@@ -658,6 +773,7 @@ export const warmRecaptchaSession = async (): Promise<WarmupResult> => {
       }
 
       let page: Page | null = null;
+      let warmupPageUsable = false;
       try {
         // A4 (extends the activePages/pageWaiters guard above — old
         // hevyRecaptcha.ts:378 — to the cold-launch decision): never
@@ -680,15 +796,22 @@ export const warmRecaptchaSession = async (): Promise<WarmupResult> => {
         }
         setTokenCache(token);
         browserUseCount += 1;
+        warmupPageUsable = true;
         return { source: acquired.isStandby ? 'standby' : 'cold', executeMs: now() - execStart };
       } catch (err) {
         return failure(err);
       } finally {
         if (page) {
-          // An aborted page may still have a hung evaluate/navigation in
-          // flight; close it rather than parking it as standby.
-          if (controller.signal.aborted) await closePage(page, 'warmup_aborted');
-          await releasePage(page);
+          if (warmupPageUsable && !controller.signal.aborted) {
+            await releasePage(page);
+          } else {
+            // Aborted/errored pages may still have work in flight — close
+            // them instead of parking them as standby for the next login.
+            // closePage + releasePage's wake/schedule tail mirrors discard;
+            // releasePage on a closed page only wakes/schedules.
+            await closePage(page, controller.signal.aborted ? 'warmup_aborted' : 'warmup_failed');
+            await releasePage(page);
+          }
         }
         scheduleIdleClose();
       }
