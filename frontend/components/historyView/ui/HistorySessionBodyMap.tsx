@@ -32,7 +32,7 @@ export const getMuscleSetsListData = (muscleVolumes: Map<string, number>) => {
   return muscleList.sort((a, b) => b.sets - a.sets);
 };
 
-export const MuscleSetsList: React.FC<{ muscleVolumes: Map<string, number> }> = ({ muscleVolumes }) => {
+export const MuscleSetsList: React.FC<{ muscleVolumes: Map<string, number> }> = React.memo(function MuscleSetsList({ muscleVolumes }) {
   const sortedMuscles = React.useMemo(() => getMuscleSetsListData(muscleVolumes), [muscleVolumes]);
 
   if (sortedMuscles.length === 0) return null;
@@ -49,16 +49,21 @@ export const MuscleSetsList: React.FC<{ muscleVolumes: Map<string, number> }> = 
       ))}
     </div>
   );
-};
+});
 
-export const HistorySessionBodyMap: React.FC<HistorySessionBodyMapProps> = ({
+// Hoisted so the memoized BodyMap keeps stable prop identities across renders.
+const BODY_MAP_STROKE = { width: 3, color: '#484a68', opacity: 0.8 } as const;
+const noopPartClick = () => {};
+
+export const HistorySessionBodyMap: React.FC<HistorySessionBodyMapProps> = React.memo(function HistorySessionBodyMap({
   muscleVolumes,
   muscleMaxVolume,
   bodyMapGender,
   setTooltip,
-}) => (
+}) {
+  return (
   <BodyMap
-    onPartClick={() => { }}
+    onPartClick={noopPartClick}
     selectedPart={null}
     muscleVolumes={muscleVolumes}
     maxVolume={muscleMaxVolume}
@@ -66,7 +71,7 @@ export const HistorySessionBodyMap: React.FC<HistorySessionBodyMapProps> = ({
     compactFill
     interactive
     gender={bodyMapGender}
-    stroke={{ width: 3, color: '#484a68', opacity: 0.8 }}
+    stroke={BODY_MAP_STROKE}
     onPartHover={(muscleId, ev) => {
       if (!muscleId || !ev) {
         setTooltip(null);
@@ -81,4 +86,5 @@ export const HistorySessionBodyMap: React.FC<HistorySessionBodyMapProps> = ({
       setTooltip({ rect, title: label, body: `${setsText} sets`, status: 'info' });
     }}
   />
-);
+  );
+});

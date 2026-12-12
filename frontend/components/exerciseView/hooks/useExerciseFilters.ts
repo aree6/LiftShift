@@ -1,6 +1,6 @@
 import { useState, useMemo, useDeferredValue } from 'react';
 import { ExerciseStats } from '../../../types';
-import { analyzeExerciseTrendCore, ExerciseTrendStatus, summarizeExerciseHistory } from '../../../utils/analysis/exerciseTrend';
+import { analyzeExerciseTrendCore, ExerciseTrendStatus, summarizeExerciseHistory, type ExerciseTrendCoreResult } from '../../../utils/analysis/exerciseTrend';
 import type { ExerciseTrendMode } from '../../../utils/storage/localStorage';
 import { analyzeExerciseTrend, type StatusResult } from '../trend/exerciseTrendUi';
 import type { ExerciseMuscleData } from '../../../utils/muscle/mapping';
@@ -74,14 +74,33 @@ export function useExerciseFilters({
     return map;
   }, [stats]);
 
-  // Calculate status for all exercises
+  // Trend cores keyed by name. No summarizedHistory is passed, so the core
+  // WeakMap cache applies; this map depends only on stats + trendMode, which
+  // lets trainingStructure/filteredExercises below skip recomputation when
+  // only weightUnit changes (status/diffPct are unit-independent; only the
+  // stagnant-copy text in statusMap embeds converted weights).
+  const coreMap = useMemo<Map<string, ExerciseTrendCoreResult>>(() => {
+    const map = new Map<string, ExerciseTrendCoreResult>();
+    for (const s of stats) {
+      map.set(s.name, analyzeExerciseTrendCore(s, { trendMode: exerciseTrendMode }));
+    }
+    return map;
+  }, [exerciseTrendMode, stats]);
+
+  // Calculate status for all exercises. Do not pass summarizedHistory:
+  // analyzeExerciseTrendCore then uses its WeakMap cache (keyed by the stats
+  // object + trendMode, with the summary itself WeakMap-cached inside), so
+  // repeat mounts/filter changes don't re-analyze every exercise. weightUnit
+  // stays in deps only because stagnant-copy text embeds converted weights
+  // (exerciseTrendUiCopyStagnant); it does not affect the trend computation
+  // itself, which is served from the core cache on a unit-only change.
   const statusMap = useMemo<Record<string, StatusResult>>(() => {
     const map: Record<string, StatusResult> = Object.create(null);
     for (const s of stats) {
-      map[s.name] = analyzeExerciseTrend(s, weightUnit, { trendMode: exerciseTrendMode, summarizedHistory: summarizedHistoryByName.get(s.name) });
+      map[s.name] = analyzeExerciseTrend(s, weightUnit, { trendMode: exerciseTrendMode });
     }
     return map;
-  }, [exerciseTrendMode, stats, weightUnit, summarizedHistoryByName]);
+  }, [exerciseTrendMode, stats, weightUnit]);
 
   // Track last session dates
   const lastSessionByName = useMemo(() => {
@@ -131,7 +150,7 @@ export function useExerciseFilters({
       eligibleNames.add(stat.name);
 
       activeCount += 1;
-      const st = statusMap[stat.name]?.status ?? analyzeExerciseTrendCore(stat, { trendMode: exerciseTrendMode, summarizedHistory: sessions }).status;
+      const st = coreMap.get(stat.name)?.status ?? analyzeExerciseTrendCore(stat, { trendMode: exerciseTrendMode }).status;
       statusByName.set(stat.name, st);
       if (st === 'overload') overloadCount += 1;
       else if (st === 'stagnant') plateauCount += 1;
@@ -149,7 +168,7 @@ export function useExerciseFilters({
       eligibleNames,
       eligibilityByName,
     };
-  }, [effectiveNow, exerciseTrendMode, stats, statusMap, summarizedHistoryByName]);
+  }, [coreMap, effectiveNow, exerciseTrendMode, stats, summarizedHistoryByName]);
 
   // Filtered and sorted exercises: single pass, hoisted term/lower-casing.
   // (Was three chained passes with toLowerCase() re-allocated per row per
@@ -184,8 +203,8 @@ export function useExerciseFilters({
         const dir = exerciseListSortDir === 'desc' ? 1 : -1;
 
         if (exerciseListSortMode === 'trend') {
-          const ap = statusMap[a.name]?.diffPct;
-          const bp = statusMap[b.name]?.diffPct;
+          const ap = coreMap.get(a.name)?.diffPct;
+          const bp = coreMap.get(b.name)?.diffPct;
           const aHas = ap !== undefined && Number.isFinite(ap);
           const bHas = bp !== undefined && Number.isFinite(bp);
           if (aHas && bHas && bp !== ap) return ((bp ?? 0) - (ap ?? 0)) * dir;
@@ -199,7 +218,7 @@ export function useExerciseFilters({
       });
       return out;
     },
-    [exerciseListSortDir, exerciseListSortMode, lastSessionByName, muscleDataMap, stats, deferredSearchTerm, statusMap, trendFilter, trainingStructure.eligibleNames, trainingStructure.statusByName]);
+    [coreMap, exerciseListSortDir, exerciseListSortMode, lastSessionByName, muscleDataMap, stats, deferredSearchTerm, trendFilter, trainingStructure.eligibleNames, trainingStructure.statusByName]);
 
   return {
     searchTerm,

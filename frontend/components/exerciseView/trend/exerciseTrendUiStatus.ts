@@ -1,6 +1,6 @@
 import { AlertTriangle, Hourglass, Minus, TrendingDown, TrendingUp } from 'lucide-react';
 import { ExerciseStats } from '../../../types';
-import { analyzeExerciseTrendCore, ExerciseTrendStatus, MIN_SESSIONS_FOR_TREND, type ExerciseSessionEntry } from '../../../utils/analysis/exerciseTrend';
+import { analyzeExerciseTrendCore, ExerciseTrendStatus, MIN_SESSIONS_FOR_TREND } from '../../../utils/analysis/exerciseTrend';
 import type { ExerciseTrendMode, WeightUnit } from '../../../utils/storage/localStorage';
 import { getLatestHistoryKey } from './exerciseTrendUiUtils';
 import type { StatusResult } from './exerciseTrendUiTypes';
@@ -13,9 +13,12 @@ import { getLoadProgressionDirection } from '../../../utils/exercise/loadProgres
 export const analyzeExerciseTrend = (
   stats: ExerciseStats,
   weightUnit: WeightUnit,
-  options?: { trendMode?: ExerciseTrendMode; summarizedHistory?: ExerciseSessionEntry[] }
+  options?: { trendMode?: ExerciseTrendMode }
 ): StatusResult => {
-  const core = analyzeExerciseTrendCore(stats, { trendMode: options?.trendMode, summarizedHistory: options?.summarizedHistory });
+  // No summarizedHistory is accepted here: passing one bypasses the core
+  // WeakMap cache, and the core computes the identical summary itself
+  // (summarizeExerciseHistory is WeakMap-cached per history array).
+  const core = analyzeExerciseTrendCore(stats, { trendMode: options?.trendMode });
   const loadDirection = getLoadProgressionDirection(stats.name);
   const positiveLabel = loadDirection === 'lower' ? 'easier loading' : 'gaining';
   const negativeLabel = loadDirection === 'lower' ? 'harder loading' : 'losing';

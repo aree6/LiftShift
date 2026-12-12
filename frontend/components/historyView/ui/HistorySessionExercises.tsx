@@ -29,7 +29,7 @@ interface HistorySessionExercisesProps {
   setTooltip: (state: TooltipState | null) => void;
 }
 
-export const HistorySessionExercises: React.FC<HistorySessionExercisesProps> = ({
+export const HistorySessionExercises: React.FC<HistorySessionExercisesProps> = React.memo(function HistorySessionExercises({
   session,
   assetsMap,
   exerciseMuscleData,
@@ -46,7 +46,7 @@ export const HistorySessionExercises: React.FC<HistorySessionExercisesProps> = (
   onMouseEnter,
   onClearTooltip,
   setTooltip,
-}) => {
+}) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2 animate-in fade-in">
       {session.exercises.map((group) => (
@@ -73,4 +73,4 @@ export const HistorySessionExercises: React.FC<HistorySessionExercisesProps> = (
       ))}
     </div>
   );
-};
+});

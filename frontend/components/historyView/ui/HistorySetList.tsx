@@ -21,7 +21,7 @@ interface HistorySetListProps {
   onClearTooltip: () => void;
 }
 
-export const HistorySetList: React.FC<HistorySetListProps> = ({
+export const HistorySetList: React.FC<HistorySetListProps> = React.memo(function HistorySetList({
   group,
   insights,
   macroInsight,
@@ -32,7 +32,7 @@ export const HistorySetList: React.FC<HistorySetListProps> = ({
   onTooltipToggle,
   onMouseEnter,
   onClearTooltip,
-}) => {
+}) {
   let workingSetNumber = 0;
 
   return (
@@ -40,7 +40,12 @@ export const HistorySetList: React.FC<HistorySetListProps> = ({
       {group.sets.map((set, sIdx) => {
         const isWorking = isWorkingSet(set);
         if (isWorking) workingSetNumber++;
-        const workingSetIdx = group.sets.slice(0, sIdx).filter((s) => isWorkingSet(s)).length;
+        // Count of working sets before this one, derived from the running
+        // counter above (was slice(0, sIdx).filter(isWorkingSet) per row —
+        // O(n^2) allocations/classifications per exercise). Identical value:
+        // for a working set it is workingSetNumber - 1, otherwise the count
+        // of working sets seen so far.
+        const workingSetIdx = workingSetNumber - (isWorking ? 1 : 0);
         const insight = isWorking && workingSetIdx > 0 ? insights[workingSetIdx - 1] : undefined;
 
         return (
@@ -85,4 +90,4 @@ export const HistorySetList: React.FC<HistorySetListProps> = ({
       )}
     </div>
   );
-};
+});

@@ -21,6 +21,7 @@ import { ExerciseProgressChart } from './ExerciseProgressChart';
 import { ExerciseOverviewCard } from './ExerciseOverviewCard';
 import type { ExerciseMuscleTargets, InactiveReason } from '../utils/exerciseViewTypes';
 import { buildExerciseMuscleTargets, getExerciseSpanDays, getInactiveReason } from '../utils/exerciseViewDerived';
+import { useIsMobile } from '../../insights/useIsMobile';
 
 interface ExerciseViewProps {
   stats: ExerciseStats[];
@@ -53,6 +54,11 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   now,
   secondarySetMultiplier = 0.5,
 }) => {
+  // `lg` breakpoint (1024px): ExerciseOverviewCard is rendered once for
+  // desktop (`hidden lg:block`) and once for mobile (`lg:hidden`). Gate by
+  // the same breakpoint so only one BodyMap mount exists at a time.
+  const isBelowLg = useIsMobile(1024);
+
   const computedEffectiveNow = useMemo(() => computeEffectiveNowFromStats(stats), [stats]);
   const effectiveNow = useMemo(() => resolveEffectiveNow(computedEffectiveNow, now), [computedEffectiveNow, now]);
 
@@ -182,9 +188,11 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
 
   const currentCore = useMemo(() => {
     if (!selectedStats) return null;
-    const summarized = summarizedHistoryByName.get(selectedStats.name);
-    return analyzeExerciseTrendCore(selectedStats, { trendMode: exerciseTrendMode, summarizedHistory: summarized });
-  }, [exerciseTrendMode, selectedStats, summarizedHistoryByName]);
+    // statusMap already computed this exercise's core for the same stats +
+    // configured trendMode — reuse it instead of re-analyzing. The fallback
+    // omits summarizedHistory so the core WeakMap cache applies.
+    return currentStatus?.core ?? analyzeExerciseTrendCore(selectedStats, { trendMode: exerciseTrendMode });
+  }, [currentStatus, exerciseTrendMode, selectedStats]);
 
   const selectedPrematurePrTooltip = useMemo(() => {
     if (!currentCore?.prematurePr) return null;
@@ -256,7 +264,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
         />
 
         <div data-exercise-summary-panel className="lg:col-span-1 flex flex-col gap-2 h-full min-h-0">
-          {selectedStats && (
+          {selectedStats && !isBelowLg && (
             <div className="hidden lg:block">
               <ExerciseOverviewCard
                 selectedStats={selectedStats}
@@ -299,6 +307,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
             xTicks={xTicks}
             tickIndexMap={tickIndexMap}
           />
+          {isBelowLg && (
           <div className="lg:hidden">
             <ExerciseOverviewCard
               selectedStats={selectedStats}
@@ -310,6 +319,7 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
               volumeThresholds={volumeThresholds}
             />
           </div>
+          )}
         </>
       )}
     </div>
