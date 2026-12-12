@@ -19,6 +19,8 @@ import { TabSkeleton } from '../../ui/TabSkeleton';
 import { prefetchHistoryData, schedulePrefetch } from '../../../utils/prefetch/prefetchStrategies';
 import { calculateHypertrophyScoresWithExerciseTrends, HypertrophyScoreResult } from '../../../utils/muscle/hypertrophy/hypertrophyScore';
 import type { MuscleVolumeThresholds } from '../../../utils/muscle/hypertrophy/muscleParams';
+import { computationCache } from '../../../utils/storage/computationCache';
+import { dashboardCacheKeys } from '../../../utils/storage/cacheKeys';
 
 interface MuscleAnalysisProps {
   data: WorkoutSet[];
@@ -72,7 +74,6 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
 
   const {
     exerciseMuscleData,
-    muscleVolume,
     isLoading,
     assetsMap,
     windowStart,
@@ -102,11 +103,7 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
   const {
     muscleVolumes,
     maxVolume,
-    windowedGroupVolumes,
-    groupedBodyMapVolumes,
-    maxGroupVolume,
     selectedSubjectKeys,
-    groupWeeklyRatesBySubject,
     muscleRatesMap,
     radarData,
   } = useMuscleHeatmapData({
@@ -127,7 +124,6 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     volumeThresholds,
     weeklySetsDelta,
     trendData,
-    legendTrendData,
     windowedSelectionBreakdown,
     contributingExercises,
     totalSets,
@@ -141,10 +137,7 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     allTimeWindowStart,
     weeklySetsWindow,
     selectedSubjectKeys,
-    groupWeeklyRatesBySubject,
     muscleRatesMap,
-    muscleVolume,
-    windowedGroupVolumes,
     muscleVolumes,
     filterCacheKey,
     secondarySetMultiplier,
@@ -160,17 +153,35 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     const windowDays = period === '7d' ? 7 : 30;
     const scoreWindowStart = new Date(effectiveNow.getTime() - windowDays * 86400000);
 
-    return calculateHypertrophyScoresWithExerciseTrends(
-      exerciseStats ?? [],
-      muscleRatesMap,
-      assetsMap,
-      trainingLevel,
+    // Reuse the dashboard hypertrophy cache (same inputs => same result), but
+    // suffix the actual weekly-sets window: muscleRatesMap follows
+    // weeklySetsWindow ('all'/'365d' also collapse to period '30d' above), so
+    // the bare dashboard key would collide across windows with different rates.
+    const cacheKey = `${dashboardCacheKeys.hypertrophyScores(
+      filterCacheKey,
       period,
-      effectiveNow,
+      effectiveNow.getTime(),
+      trainingLevel,
+      secondarySetMultiplier,
+    )}:ma:${weeklySetsWindow}`;
+
+    return computationCache.getOrCompute(
+      cacheKey,
       data,
-      scoreWindowStart,
+      () =>
+        calculateHypertrophyScoresWithExerciseTrends(
+          exerciseStats ?? [],
+          muscleRatesMap,
+          assetsMap,
+          trainingLevel,
+          period,
+          effectiveNow,
+          data,
+          scoreWindowStart,
+        ),
+      { ttl: 10 * 60 * 1000 },
     );
-  }, [data, assetsMap, muscleRatesMap, trainingLevel, effectiveNow, weeklySetsWindow, exerciseStats]);
+  }, [data, assetsMap, muscleRatesMap, trainingLevel, effectiveNow, weeklySetsWindow, exerciseStats, filterCacheKey, secondarySetMultiplier]);
 
   // Fast lookup map: muscleId → full hypertrophy score result
   const hypertrophyScoreMap = useMemo(() => {
@@ -187,6 +198,12 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     }
     return m;
   }, [hypertrophyScoreMap]);
+
+  // Stable identity so BodyMap color/listener effects don't rerun on hover renders
+  const bodyMapVolumeThresholds = useMemo(
+    () => ({ mv: 20, mev: 40, mrv: 60, maxv: 100 }) as MuscleVolumeThresholds,
+    [],
+  );
 
   const {
     handleMuscleClick,
@@ -250,7 +267,7 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
             updateSelectionUrl={updateSelectionUrl}
             muscleVolumes={bodyMapVolumeMap}
             maxVolume={100}
-            volumeThresholds={{ mv: 20, mev: 40, mrv: 60, maxv: 100 } as MuscleVolumeThresholds}
+            volumeThresholds={bodyMapVolumeThresholds}
             selectedMuscle={selectedMuscle}
             selectedBodyMapIds={selectedBodyMapIds}
             hoveredBodyMapIds={hoveredBodyMapIds}
@@ -271,7 +288,6 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
             volumeThresholds={volumeThresholds}
             volumeDelta={weeklySetsDelta}
             trendData={trendData}
-            legendTrendData={legendTrendData}
             windowedSelectionBreakdown={windowedSelectionBreakdown}
             clearSelection={clearSelection}
             hypertrophyScore={selectedMuscle ? hypertrophyScoreMap.get(selectedMuscle)?.totalScore : undefined}
