@@ -34,7 +34,7 @@ export const useDashboardWeeklySetsDashboard = (args: {
       };
     }
 
-    const cacheKey = dashboardCacheKeys.weeklySets(filterCacheKey, muscleCompQuick, compositionGrouping, secondarySetMultiplier);
+    const cacheKey = dashboardCacheKeys.weeklySets(filterCacheKey, muscleCompQuick, compositionGrouping, secondarySetMultiplier, effectiveNow.getTime());
     const computed = computationCache.getOrCompute<WeeklySetsDashboardResult>(
       cacheKey,
       fullData,

@@ -1,11 +1,12 @@
 import React, { useMemo } from 'react';
 import { WorkoutSet } from '../../../types';
-import { format, getDay, eachDayOfInterval, endOfMonth, getMonth, startOfMonth } from 'date-fns';
+import { getDay, eachDayOfInterval, endOfMonth, startOfMonth } from 'date-fns';
 import CountUp from '../../ui/CountUp';
 import { FlexCard, type CardTheme, FlexCardFooter } from './FlexCard';
 import { FANCY_FONT, FANCY_FONT_NUMBERS } from '../../../utils/ui/uiConstants';
 import { isWarmupSet } from '../../../utils/analysis/classification';
 import { getSessionKey } from '../../../utils/date/dateUtils';
+import { toLocalDateKey } from '../../../utils/date/dateKeys';
 import { MONTH_SHORT } from '../utils/constants';
 
 // =========================================================================
@@ -34,7 +35,7 @@ export const YearlyHeatmapCard: React.FC<{
 
       if (isWarmupSet(s)) continue;
 
-      const key = format(d, 'yyyy-MM-dd');
+      const key = toLocalDateKey(d);
       dayCount.set(key, (dayCount.get(key) || 0) + 1);
 
       const y = d.getFullYear();
@@ -86,7 +87,7 @@ export const YearlyHeatmapCard: React.FC<{
       const totalCells = Math.ceil((dayOfWeekOffset + days.length) / 7) * 7;
       const cells: (number | null)[] = new Array(totalCells).fill(null);
       for (let i = 0; i < days.length; i++) {
-        const key = format(days[i], 'yyyy-MM-dd');
+        const key = toLocalDateKey(days[i]);
         cells[dayOfWeekOffset + i] = daySetCount.get(key) || 0;
       }
 

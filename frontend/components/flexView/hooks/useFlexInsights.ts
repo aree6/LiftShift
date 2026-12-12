@@ -40,12 +40,12 @@ export const useFlexInsights = ({
   // tab unmount/remount, unlike a bare useMemo.
   const cacheKey = filterCacheKey ?? 'all';
   const streakInfo = useMemo(
-    () => computationCache.getOrCompute(flexCacheKeys.streakInfo(cacheKey), data, () => calculateStreakInfo(data, effectiveNow), { ttl: 10 * 60 * 1000 }),
+    () => computationCache.getOrCompute(flexCacheKeys.streakInfo(cacheKey, effectiveNow.getTime()), data, () => calculateStreakInfo(data, effectiveNow), { ttl: 10 * 60 * 1000 }),
     [data, effectiveNow, cacheKey]
   );
 
   const prInsights = useMemo(
-    () => computationCache.getOrCompute(flexCacheKeys.prInsights(cacheKey), data, () => calculatePRInsights(data, effectiveNow), { ttl: 10 * 60 * 1000 }),
+    () => computationCache.getOrCompute(flexCacheKeys.prInsights(cacheKey, effectiveNow.getTime()), data, () => calculatePRInsights(data, effectiveNow), { ttl: 10 * 60 * 1000 }),
     [data, effectiveNow, cacheKey]
   );
 

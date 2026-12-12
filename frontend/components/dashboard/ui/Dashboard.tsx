@@ -183,7 +183,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }, [filteredData]);
 
   const dashboardInsights = useMemo(() => {
-    const cacheKey = dashboardCacheKeys.dashboardInsights(filterCacheKey);
+    const cacheKey = dashboardCacheKeys.dashboardInsights(filterCacheKey, effectiveNow.getTime());
     return computationCache.getOrCompute(
       cacheKey,
       filteredData,
@@ -218,6 +218,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     assetsLowerMap,
     effectiveNow,
     filterCacheKey,
+    secondarySetMultiplier,
   });
 
   const { strengthBalanceItems, strengthBalanceTldr, strengthBalanceResults } = useDashboardStrengthBalance({
@@ -338,10 +339,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const hypertrophyMuscleRatesMap30d = useMemo(() => {
     if (!assetsMap) return null;
     const result = computationCache.getOrCompute(
-      dashboardCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier),
-      parsedData,
+      dashboardCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier, hypertrophyEffectiveNow.getTime()),
+      filteredData,
       () => computeWeeklySetsDashboardData(
-        parsedData,
+        filteredData,
         assetsMap,
         hypertrophyEffectiveNow,
         '30d',
@@ -351,16 +352,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
       { ttl: 10 * 60 * 1000 }
     );
     return toMuscleVolumeMap(result.heatmap.volumes);
-  }, [assetsMap, parsedData, hypertrophyEffectiveNow, secondarySetMultiplier, filterCacheKey]);
+  }, [assetsMap, filteredData, hypertrophyEffectiveNow, secondarySetMultiplier, filterCacheKey]);
 
   const hypertrophyMuscleRatesMap = useMemo(() => {
     if (!assetsMap) return null;
     if (hypertrophyPeriod === '30d') return hypertrophyMuscleRatesMap30d;
     const result = computationCache.getOrCompute(
-      dashboardCacheKeys.weeklySets(filterCacheKey, hypertrophyPeriod, 'muscles', secondarySetMultiplier),
-      parsedData,
+      dashboardCacheKeys.weeklySets(filterCacheKey, hypertrophyPeriod, 'muscles', secondarySetMultiplier, hypertrophyEffectiveNow.getTime()),
+      filteredData,
       () => computeWeeklySetsDashboardData(
-        parsedData,
+        filteredData,
         assetsMap,
         hypertrophyEffectiveNow,
         hypertrophyPeriod,
@@ -370,10 +371,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
       { ttl: 10 * 60 * 1000 }
     );
     return toMuscleVolumeMap(result.heatmap.volumes);
-  }, [assetsMap, parsedData, hypertrophyEffectiveNow, hypertrophyPeriod, secondarySetMultiplier, filterCacheKey, hypertrophyMuscleRatesMap30d]);
+  }, [assetsMap, filteredData, hypertrophyEffectiveNow, hypertrophyPeriod, secondarySetMultiplier, filterCacheKey, hypertrophyMuscleRatesMap30d]);
 
   const hypertrophyData30d = useMemo(() => {
-    if (!parsedData.length || !assetsMap || !hypertrophyMuscleRatesMap30d) return [];
+    if (!filteredData.length || !assetsMap || !hypertrophyMuscleRatesMap30d) return [];
     const cacheKey = dashboardCacheKeys.hypertrophyScores(
       filterCacheKey,
       '30d',
@@ -383,7 +384,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
     return computationCache.getOrCompute(
       cacheKey,
-      parsedData,
+      filteredData,
       () => calculateHypertrophyScoresWithExerciseTrends(
         exerciseStats,
         hypertrophyMuscleRatesMap30d,
@@ -391,16 +392,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
         trainingLevel,
         '30d',
         hypertrophyEffectiveNow,
-        parsedData,
+        filteredData,
         hypertrophyWindowStart30d,
         exerciseTrendResults
       ),
       { ttl: 10 * 60 * 1000 }
     );
-  }, [parsedData, assetsMap, exerciseStats, hypertrophyEffectiveNow, trainingLevel, hypertrophyMuscleRatesMap30d, hypertrophyWindowStart30d, exerciseTrendResults, filterCacheKey, secondarySetMultiplier]);
+  }, [filteredData, assetsMap, exerciseStats, hypertrophyEffectiveNow, trainingLevel, hypertrophyMuscleRatesMap30d, hypertrophyWindowStart30d, exerciseTrendResults, filterCacheKey, secondarySetMultiplier]);
 
   const hypertrophyData = useMemo(() => {
-    if (!parsedData.length || !assetsMap) return [];
+    if (!filteredData.length || !assetsMap) return [];
     // During the 30d view the two datasets are identical — avoid scoring twice.
     if (hypertrophyPeriod === '30d') return hypertrophyData30d;
     const cacheKey = dashboardCacheKeys.hypertrophyScores(
@@ -412,7 +413,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     );
     return computationCache.getOrCompute(
       cacheKey,
-      parsedData,
+      filteredData,
       () => calculateHypertrophyScoresWithExerciseTrends(
         exerciseStats,
         hypertrophyMuscleRatesMap,
@@ -420,13 +421,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
         trainingLevel,
         hypertrophyPeriod,
         hypertrophyEffectiveNow,
-        parsedData,
+        filteredData,
         hypertrophyWindowStart,
         exerciseTrendResults
       ),
       { ttl: 10 * 60 * 1000 }
     );
-  }, [parsedData, assetsMap, exerciseStats, hypertrophyEffectiveNow, trainingLevel, hypertrophyPeriod, hypertrophyMuscleRatesMap, hypertrophyWindowStart, exerciseTrendResults, filterCacheKey, secondarySetMultiplier, hypertrophyData30d]);
+  }, [filteredData, assetsMap, exerciseStats, hypertrophyEffectiveNow, trainingLevel, hypertrophyPeriod, hypertrophyMuscleRatesMap, hypertrophyWindowStart, exerciseTrendResults, filterCacheKey, secondarySetMultiplier, hypertrophyData30d]);
 
   const dashboardSummary = useMemo(() => buildDashboardSummary({
     dashboardInsights,
