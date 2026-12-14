@@ -177,18 +177,38 @@ export const gatherPackageFromSets = (
 };
 
 const copyTextToClipboardFallback = async (text: string) => {
-  if (typeof document === 'undefined') return;
+  if (typeof document === 'undefined') {
+    throw new Error('Clipboard is unavailable');
+  }
   const ta = document.createElement('textarea');
   ta.value = text;
   ta.style.position = 'fixed';
   ta.style.left = '-9999px';
   document.body.appendChild(ta);
-  ta.select();
   try {
-    document.execCommand('copy');
+    ta.select();
+    // execCommand reports failure via its boolean return; propagate it so
+    // callers do not present a failed copy as a successful one.
+    if (!document.execCommand('copy')) {
+      throw new Error('Clipboard copy failed');
+    }
   } finally {
     document.body.removeChild(ta);
   }
+};
+
+// Tries the async Clipboard API first, then the textarea fallback. Rejects
+// if both fail, so awaiting callers only continue on a real copy.
+const copyTextToClipboard = async (text: string): Promise<void> => {
+  if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // fall through to the fallback
+    }
+  }
+  await copyTextToClipboardFallback(text);
 };
 
 export const exportAndCopyPackage = async (
@@ -201,16 +221,7 @@ export const exportAndCopyPackage = async (
 ): Promise<void> => {
   const pkg = gatherLastNMonthsPackage(fullData, dailyData, exerciseStats, months, now, effectiveNow);
   const text = JSON.stringify(pkg, null, 2);
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-  } catch (e) {
-    // fallthrough to fallback
-  }
-
-  await copyTextToClipboardFallback(text);
+  await copyTextToClipboard(text);
 };
 
 export default exportAndCopyPackage;
@@ -218,16 +229,7 @@ export default exportAndCopyPackage;
 export const exportSetsAndCopy = async (sets: WorkoutSet[], now = new Date()): Promise<void> => {
   const pkg = gatherPackageFromSets(sets, now);
   const text = JSON.stringify(pkg, null, 2);
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-  } catch (e) {
-    // fallthrough to fallback
-  }
-
-  await copyTextToClipboardFallback(text);
+  await copyTextToClipboard(text);
 };
 
 interface ExportMeta {
@@ -324,15 +326,7 @@ const formatSetsAsText = (
 export const exportSetsAndCopyText = async (sets: WorkoutSet[], now = new Date()): Promise<void> => {
   const meta = { generatedAt: now.toISOString(), scope: 'session/day', countSets: sets.length };
   const text = formatSetsAsText(sets, meta);
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-  } catch (e) {
-    // fallthrough
-  }
-  await copyTextToClipboardFallback(text);
+  await copyTextToClipboard(text);
 };
 
 const formatSetsAsTextOnly = (sets: WorkoutSet[]): string => {
@@ -394,15 +388,7 @@ const formatSetsAsTextOnly = (sets: WorkoutSet[]): string => {
 
 export const exportSetsAndCopyTextOnly = async (sets: WorkoutSet[], now = new Date()): Promise<void> => {
   const text = formatSetsAsTextOnly(sets);
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-  } catch (e) {
-    // fallthrough
-  }
-  await copyTextToClipboardFallback(text);
+  await copyTextToClipboard(text);
 };
 
 export const exportPackageAndCopyText = async (
@@ -414,22 +400,20 @@ export const exportPackageAndCopyText = async (
   effectiveNow?: Date,
   promptTemplate: string = AI_PROMPT
 ): Promise<void> => {
-  const pkg = gatherLastNMonthsPackage(fullData, dailyData, exerciseStats, months, now, effectiveNow);
+  // Text export only needs the scoped raw sets plus meta. Building the full
+  // analysis package (daily summaries, exercise stats, heatmap, intensity,
+  // PRs, top exercises) was recomputed here and then discarded, so scope the
+  // sets directly instead. dailyData/exerciseStats stay in the signature for
+  // call-site compatibility but are not needed for this format. The produced
+  // text is identical: same scoped sets, generatedAt, scope, and count.
+  const filtered = getSetsForExportScope(fullData, months, effectiveNow || now);
   const scope =
     months === 'all'
       ? 'all'
       : months === 'last_session'
         ? 'last session'
-        : `${pkg.meta.months}m`;
-  const meta: ExportMeta = { generatedAt: pkg.meta.generatedAt, scope, countSets: pkg.meta.countSets };
-  const text = formatSetsAsText(pkg.rawSets, meta, fullData, promptTemplate);
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-  } catch (e) {
-    // fallthrough
-  }
-  await copyTextToClipboardFallback(text);
+        : `${months}m`;
+  const meta: ExportMeta = { generatedAt: now.toISOString(), scope, countSets: filtered.length };
+  const text = formatSetsAsText(filtered, meta, fullData, promptTemplate);
+  await copyTextToClipboard(text);
 };
