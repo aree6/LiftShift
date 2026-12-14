@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { getCSVData, getPreferencesConfirmed, getWeightUnit, savePreferencesConfirmed } from '../../utils/storage/localStorage';
+import { getCSVData, hasCSVData, getPreferencesConfirmed, getWeightUnit, savePreferencesConfirmed } from '../../utils/storage/localStorage';
 import {
   getDataSourceChoice,
   getHevyAuthToken,
@@ -63,13 +63,25 @@ export const useStartupAutoLoad = (params: StartupAutoLoadParams): void => {
       hasHevyToken: Boolean(getHevyAuthToken()),
       hasHevyProApiKey: Boolean(getHevyProApiKey()),
       hasLyftaApiKey: Boolean(getLyftaApiKey()),
-      hasCsvData: Boolean(getCSVData()),
+      // Existence check only — getCSVData() here would decompress the whole
+      // stored CSV just for a log line, then again below.
+      hasCsvData: hasCSVData(),
     });
 
     const hevyAccountKey = storedChoice === 'hevy' ? (getHevyUsernameOrEmail() ?? undefined) : undefined;
     const lastMethod = getLastLoginMethod(storedChoice, hevyAccountKey);
 
-    const storedCSV = getCSVData();
+    // Decompress the stored CSV lazily, only when a branch actually needs it
+    // (a token/API-key reload never touches it), and at most once.
+    let storedCSVCache: string | null = null;
+    let storedCSVLoaded = false;
+    const getStoredCSV = (): string | null => {
+      if (!storedCSVLoaded) {
+        storedCSVCache = getCSVData();
+        storedCSVLoaded = true;
+      }
+      return storedCSVCache;
+    };
     const lastCsvPlatform = getLastCsvPlatform();
     const weightUnit = getWeightUnit();
 
@@ -89,19 +101,20 @@ export const useStartupAutoLoad = (params: StartupAutoLoadParams): void => {
       const resetOnError = options.resetOnError !== false;
       // Platform: Strong / Other - only CSV
       if (platform === 'strong' || platform === 'other' || platform === 'motra') {
+        const storedCSV = getStoredCSV();
         if (!storedCSV || lastCsvPlatform !== platform) {
           if (resetOnError) resetToPlatform();
           return false;
         }
 
-        loadCsvAuto(params, {
+        // Awaited: a failed parse resolves false so runPrimaryReload resets
+        // to platform instead of stranding the loading overlay.
+        return loadCsvAuto(params, {
           platform,
           storedCSV,
           weightUnit,
           clearLoginErrors: () => params.setHevyLoginError(null),
         }, { resetOnError });
-        // CSV loading completes asynchronously; dashboard updates via setParsedData
-        return true;
       }
 
       // Platform: Lyfta
@@ -110,19 +123,20 @@ export const useStartupAutoLoad = (params: StartupAutoLoadParams): void => {
 
         // Try API key first (preferred for power users)
         if ((method === 'apiKey' || !method) && lyftaApiKey) {
-          loadLyftaFromApiKey(params, lyftaApiKey, { resetOnError });
-          return true;
+          return loadLyftaFromApiKey(params, lyftaApiKey, { resetOnError });
         }
 
         // Fallback to CSV
-        if ((method === 'csv' || !method) && storedCSV && lastCsvPlatform === 'lyfta') {
-          loadCsvAuto(params, {
-            platform: 'lyfta',
-            storedCSV,
-            weightUnit,
-            clearLoginErrors: () => params.setLyfatLoginError(null),
-          }, { resetOnError });
-          return true;
+        if (method === 'csv' || !method) {
+          const storedCSV = getStoredCSV();
+          if (storedCSV && lastCsvPlatform === 'lyfta') {
+            return loadCsvAuto(params, {
+              platform: 'lyfta',
+              storedCSV,
+              weightUnit,
+              clearLoginErrors: () => params.setLyfatLoginError(null),
+            }, { resetOnError });
+          }
         }
 
         // No valid method found
@@ -138,19 +152,34 @@ export const useStartupAutoLoad = (params: StartupAutoLoadParams): void => {
         const password = getHevyPassword();
         const hasCredentials = Boolean(username && password);
 
-        // If user last used API key, keep that as the primary path.
-        if (method === 'apiKey' && hevyProApiKey) {
-          loadHevyFromProKey(params, hevyProApiKey, { resetOnError });
-          return true;
+        // If the user last signed in with a Hevy CSV export, reload that CSV
+        // first — a stale saved token / credentials / Pro key from an earlier
+        // API session must not silently override the CSV choice (mirrors the
+        // Lyfta branch above, where method==='csv' skips the API key).
+        if (method === 'csv') {
+          const storedCSV = getStoredCSV();
+          if (storedCSV && lastCsvPlatform === 'hevy') {
+            return loadCsvAuto(params, {
+              platform: 'hevy',
+              storedCSV,
+              weightUnit,
+              clearLoginErrors: () => params.setHevyLoginError(null),
+            }, { resetOnError });
+          }
         }
 
-        // Priority 1: Token
+        // If user last used API key, keep that as the primary path.
+        if (method === 'apiKey' && hevyProApiKey) {
+          return loadHevyFromProKey(params, hevyProApiKey, { resetOnError });
+        }
+
+        // Priority 1: Token (loader internally falls back refresh→credentials
+        // on 401; its boolean is the result — no fall-through past it).
         if (token) {
-          loadHevyFromToken(params, token, {
+          return loadHevyFromToken(params, token, {
             successMethod: 'saved_auth_token',
             errorMethod: 'saved_auth_token',
           }, { resetOnError });
-          return true;
         }
 
         // Priority 2: Credentials (auto-relogin)
@@ -161,19 +190,18 @@ export const useStartupAutoLoad = (params: StartupAutoLoadParams): void => {
 
         // Priority 3: API key fallback
         if (hevyProApiKey) {
-          loadHevyFromProKey(params, hevyProApiKey, { resetOnError });
-          return true;
+          return loadHevyFromProKey(params, hevyProApiKey, { resetOnError });
         }
 
         // Priority 5: CSV fallback
+        const storedCSV = getStoredCSV();
         if (storedCSV && lastCsvPlatform === 'hevy') {
-          loadCsvAuto(params, {
+          return loadCsvAuto(params, {
             platform: 'hevy',
             storedCSV,
             weightUnit,
             clearLoginErrors: () => params.setHevyLoginError(null),
           }, { resetOnError });
-          return true;
         }
 
         // Nothing worked

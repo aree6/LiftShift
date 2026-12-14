@@ -11,46 +11,48 @@ interface StartupLoadBehavior {
   resetOnError?: boolean;
 }
 
-export const loadLyftaFromApiKey = (
+// Resolves true on success, false on failure (error always surfaced; see
+// loadCsvAuto for why propagation matters to the startup caller).
+export const loadLyftaFromApiKey = async (
   deps: StartupAutoLoadParams,
   apiKey: string,
   behavior: StartupLoadBehavior = {}
-): void => {
+): Promise<boolean> => {
   const shouldResetOnError = behavior.resetOnError !== false;
   deps.setLoadingKind('lyfta');
   deps.setIsAnalyzing(true);
   const startedAt = deps.startProgress();
 
-  lyfatBackendGetSets<WorkoutSet>(apiKey)
-    .then((resp) => {
-      reportHistoryTruncation(resp.meta);
-      const sets = resp.sets ?? [];
+  try {
+    const resp = await lyfatBackendGetSets<WorkoutSet>(apiKey);
+    reportHistoryTruncation(resp.meta);
+    const sets = resp.sets ?? [];
 
-      // Instant processing
-      const hydrated = hydrateBackendWorkoutSetsWithSource(sets, 'lyfta');
+    // Instant processing
+    const hydrated = hydrateBackendWorkoutSetsWithSource(sets, 'lyfta');
 
-      if (hydrated.length === 0 || hydrated.every((s) => !s.parsedDate)) {
-        if (shouldResetOnError) {
-          saveSetupComplete(false);
-          deps.setLyfatLoginError('Lyfta data could not be parsed. Please try syncing again.');
-          deps.setOnboarding({ intent: 'initial', step: 'platform' });
-        }
-        return;
-      }
-
-      const enriched = identifyPersonalRecords(hydrated);
-      deps.setParsedData(enriched);
-      deps.setLyfatLoginError(null);
-      deps.setCsvImportError(null);
-    })
-    .catch((err) => {
+    if (hydrated.length === 0 || hydrated.every((s) => !s.parsedDate)) {
+      deps.setLyfatLoginError('Lyfta data could not be parsed. Please try syncing again.');
       if (shouldResetOnError) {
         saveSetupComplete(false);
-        deps.setLyfatLoginError(getLyfatErrorMessage(err));
         deps.setOnboarding({ intent: 'initial', step: 'platform' });
       }
-    })
-    .finally(() => {
-      deps.finishProgress(startedAt);
-    });
+      return false;
+    }
+
+    const enriched = identifyPersonalRecords(hydrated);
+    deps.setParsedData(enriched);
+    deps.setLyfatLoginError(null);
+    deps.setCsvImportError(null);
+    return true;
+  } catch (err) {
+    deps.setLyfatLoginError(getLyfatErrorMessage(err));
+    if (shouldResetOnError) {
+      saveSetupComplete(false);
+      deps.setOnboarding({ intent: 'initial', step: 'platform' });
+    }
+    return false;
+  } finally {
+    deps.finishProgress(startedAt);
+  }
 };

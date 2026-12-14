@@ -79,8 +79,18 @@ export function createStorageManager<T>({
   return { get, set, clear, has };
 }
 
-// Specialized helper for compressed data (CSV storage)
-export function createCompressedStorageManager(key: string): StorageManager<string | null> {
+// Specialized helper for compressed data (CSV storage). Unlike the generic
+// manager — whose set() stays fire-and-forget void for existing callers — the
+// compressed set() reports success so quota failures (localStorage.setItem
+// throwing) can stop callers from marking setup complete on data that was
+// never persisted. The first write of a large CSV is exactly where quota
+// exhaustion bites.
+export function createCompressedStorageManager(key: string): {
+  get: () => string | null;
+  set: (value: string | null) => boolean;
+  clear: () => void;
+  has: () => boolean;
+} {
   return {
     get: (): string | null => {
       try {
@@ -93,12 +103,14 @@ export function createCompressedStorageManager(key: string): StorageManager<stri
         return null;
       }
     },
-    set: (value: string | null): void => {
+    set: (value: string | null): boolean => {
       try {
         const compressed = LZString.compressToUTF16(value ?? '');
         localStorage.setItem(key, compressed);
+        return true;
       } catch (error) {
         console.error(`Failed to save ${key} to local storage:`, error);
+        return false;
       }
     },
     clear: (): void => {

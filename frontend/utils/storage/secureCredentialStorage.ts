@@ -139,6 +139,29 @@ export const clearEncryptedCredential = (key: string): void => {
   }
 };
 
+// Remove every secure credential (encrypted in localStorage + plain fallback
+// in sessionStorage) — used by cache-clear so no prior account's secrets
+// linger. The IndexedDB key itself is left behind; with no ciphertext in
+// storage it can decrypt nothing.
+export const clearAllEncryptedCredentials = (): void => {
+  try {
+    if (!isBrowser()) return;
+    const localKeys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(SECRET_PREFIX)) localKeys.push(key);
+    }
+    localKeys.forEach((key) => localStorage.removeItem(key));
+    const sessionKeys: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith(PLAIN_FALLBACK_PREFIX)) sessionKeys.push(key);
+    }
+    sessionKeys.forEach((key) => sessionStorage.removeItem(key));
+  } catch {
+  }
+};
+
 export const saveEncryptedCredential = async (key: string, value: string): Promise<void> => {
   try {
     if (!isBrowser()) return;
