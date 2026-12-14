@@ -2,7 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { resolveDarkBgByMode, resolveLightBg } from '../../../src/assets/images/misc/bgConfig';
 import { useTheme } from '../../theme/ThemeProvider';
-import { useAppPreferences } from '../../../hooks/app';
+import { useBackgroundChoices } from '../../../hooks/app';
 
 type OnboardingModalShellProps = {
   children: React.ReactNode;
@@ -19,7 +19,7 @@ export function OnboardingModalShell({
   maxWidthClassName = 'max-w-xl',
 }: OnboardingModalShellProps) {
   const { mode } = useTheme();
-  const { darkBgChoice, lightBgChoice } = useAppPreferences();
+  const { darkBgChoice, lightBgChoice } = useBackgroundChoices();
   const isLightTheme = mode === 'light';
 
   return (

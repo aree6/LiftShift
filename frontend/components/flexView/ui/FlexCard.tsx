@@ -2,7 +2,7 @@ import React from 'react';
 import { Reveal } from '../../ui/Reveal';
 import { resolveDarkBgByMode, resolveLightBg } from '../../../src/assets/images/misc/bgConfig';
 import { useTheme } from '../../theme/ThemeProvider';
-import { useAppPreferences } from '../../../hooks/app';
+import { useBackgroundChoices } from '../../../hooks/app';
 
 export type CardTheme = 'dark' | 'light';
 
@@ -15,7 +15,7 @@ interface FlexCardProps {
 // Shared card wrapper for consistent styling
 export const FlexCard: React.FC<FlexCardProps> = ({ children, theme, className = '' }) => {
   const { mode } = useTheme();
-  const { darkBgChoice, lightBgChoice } = useAppPreferences();
+  const { darkBgChoice, lightBgChoice } = useBackgroundChoices();
   const isDark = theme === 'dark';
   const cardBgClass = 'bg-cover bg-center bg-no-repeat';
   const cardBgStyle = isDark
