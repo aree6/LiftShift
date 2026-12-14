@@ -188,6 +188,7 @@ const App: React.FC = () => {
   const [dataSource, setDataSource] = useState(() => getDataSourceChoice());
   const [preferencesModalOpen, setPreferencesModalOpen] = useState(false);
   const [showBmcModal, setShowBmcModal] = useState(false);
+  const bmcTimerTriggeredRef = useRef(false);
   const [bgLoaded, setBgLoaded] = useState(false);
 
   // Stable refs declared up-front so data callbacks below keep a fixed identity
@@ -746,6 +747,8 @@ const App: React.FC = () => {
       return;
     }
 
+    if (bmcTimerTriggeredRef.current) return;
+
     try {
       const sessionCount = parseInt(localStorage.getItem('bmc_session_count') || '0', 10);
       if (sessionCount < 3) return;
@@ -758,24 +761,28 @@ const App: React.FC = () => {
       }
     } catch {}
 
+    // Keep one session start time across tab switches; previously every tab
+    // change rewrote bmc_session_start and restarted the 120s countdown.
+    let sessionStart = Date.now();
     try {
-      localStorage.setItem('bmc_session_start', String(Date.now()));
+      const existing = Number(localStorage.getItem('bmc_session_start') || '0');
+      if (Number.isFinite(existing) && existing > 0) {
+        sessionStart = existing;
+      } else {
+        localStorage.setItem('bmc_session_start', String(sessionStart));
+      }
     } catch {}
 
-    const interval = setInterval(() => {
-      try {
-        const sessionStart = localStorage.getItem('bmc_session_start');
-        if (!sessionStart) return;
-        const elapsed = Date.now() - parseInt(sessionStart, 10);
-        if (elapsed >= 120 * 1000) {
-          clearInterval(interval);
-          setShowBmcModal(true);
-          trackEvent('bmc_modal_open', { trigger: 'session_120s' });
-        }
-      } catch {}
-    }, 1000);
+    // Single timeout to the deadline instead of polling localStorage every second.
+    const remaining = Math.max(0, 120 * 1000 - (Date.now() - sessionStart));
+    const timer = window.setTimeout(() => {
+      if (bmcTimerTriggeredRef.current) return;
+      bmcTimerTriggeredRef.current = true;
+      setShowBmcModal(true);
+      trackEvent('bmc_modal_open', { trigger: 'session_120s' });
+    }, remaining);
 
-    return () => clearInterval(interval);
+    return () => window.clearTimeout(timer);
   }, [activeTab, onboarding]);
 
   return (

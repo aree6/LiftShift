@@ -148,34 +148,49 @@ export const AppLoadingOverlay: React.FC<AppLoadingOverlayProps> = ({
   useEffect(() => {
     if (!open) return;
 
+    const lastWindowStart = Math.max(0, LOADING_MESSAGES.length - VISIBLE_COUNT);
+    let currentIndex = 0;
     let tickTimeout: number | null = null;
+    let interval: number | null = null;
+
     const advance = () => {
+      if (currentIndex >= lastWindowStart) {
+        if (interval !== null) {
+          window.clearInterval(interval);
+          interval = null;
+        }
+        return;
+      }
       setIsTransitioning(true);
       setSlideOffset(-ROW_HEIGHT);
 
       tickTimeout = window.setTimeout(() => {
-        const lastWindowStart = Math.max(0, LOADING_MESSAGES.length - VISIBLE_COUNT);
-        setBaseIndex((prev) => (prev >= lastWindowStart ? prev : prev + 1));
+        tickTimeout = null;
+        currentIndex = Math.min(lastWindowStart, currentIndex + 1);
+        setBaseIndex(currentIndex);
         setIsTransitioning(false);
         setSlideOffset(0);
+        if (currentIndex >= lastWindowStart && interval !== null) {
+          window.clearInterval(interval);
+          interval = null;
+        }
       }, SLIDE_MS);
     };
 
-    const initialTimeout = window.setTimeout(advance, INITIAL_DELAY_MS);
-    const interval = window.setInterval(() => {
-      const lastWindowStart = Math.max(0, LOADING_MESSAGES.length - VISIBLE_COUNT);
-      if (baseIndex >= lastWindowStart) {
-        return;
-      }
+    // One timer chain for the whole loading duration. Previously this effect
+    // depended on baseIndex, so every step tore down and recreated the timers
+    // (collapsing the cadence and firing an empty slide at the final window).
+    const initialTimeout = window.setTimeout(() => {
       advance();
-    }, INTERVAL_MS);
+      interval = window.setInterval(advance, INTERVAL_MS);
+    }, INITIAL_DELAY_MS);
 
     return () => {
-      clearInterval(interval);
-      clearTimeout(initialTimeout);
-      if (tickTimeout) window.clearTimeout(tickTimeout);
+      window.clearTimeout(initialTimeout);
+      if (interval !== null) window.clearInterval(interval);
+      if (tickTimeout !== null) window.clearTimeout(tickTimeout);
     };
-  }, [open, baseIndex]);
+  }, [open]);
 
   const visibleMessages = getVisibleMessages(baseIndex, isCompleting);
 
