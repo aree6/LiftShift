@@ -80,26 +80,26 @@ export const useMuscleAnalysisHandlers = ({
 
   const handleMuscleClick = useCallback((muscleId: string) => {
     const isMobile = typeof window !== 'undefined' && window.innerWidth < 768;
-    
-    setSelectedMuscle((prev) => {
-      const next = prev === muscleId ? null : muscleId;
-      if (!next) {
-        selectedSvgIdForUrlRef.current = null;
-        clearSelectionUrl();
-      } else {
-        selectedSvgIdForUrlRef.current = muscleId;
-        updateSelectionUrl({ svgId: muscleId, window: weeklySetsWindow });
-        // Scroll to detail panel on mobile after selection
-        if (isMobile) {
-          setTimeout(() => {
-            const detailPanel = document.querySelector('[data-muscle-detail-panel]');
-            detailPanel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }, 50);
-        }
+    const next = selectedMuscle === muscleId ? null : muscleId;
+
+    // Side effects stay outside the state updater (updaters must be pure and
+    // dev StrictMode invokes them twice, duplicating URL updates/scrolls).
+    setSelectedMuscle(next);
+    if (!next) {
+      selectedSvgIdForUrlRef.current = null;
+      clearSelectionUrl();
+    } else {
+      selectedSvgIdForUrlRef.current = muscleId;
+      updateSelectionUrl({ svgId: muscleId, window: weeklySetsWindow });
+      // Scroll to detail panel on mobile after selection
+      if (isMobile) {
+        setTimeout(() => {
+          const detailPanel = document.querySelector('[data-muscle-detail-panel]');
+          detailPanel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 50);
       }
-      return next;
-    });
-  }, [clearSelectionUrl, updateSelectionUrl, weeklySetsWindow, setSelectedMuscle, selectedSvgIdForUrlRef]);
+    }
+  }, [selectedMuscle, clearSelectionUrl, updateSelectionUrl, weeklySetsWindow, setSelectedMuscle, selectedSvgIdForUrlRef]);
 
   const handleMuscleHover = useCallback((muscleId: string | null, e?: MouseEvent) => {
     setHoveredMuscle(muscleId);
