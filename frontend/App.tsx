@@ -518,6 +518,10 @@ const App: React.FC = () => {
     effectiveNow: filteredEffectiveNow,
     weightUnit,
     secondarySetMultiplier,
+    // Filter changes come from the globally-shared header controls; don't
+    // spend background compute warming the Dashboard while another tab is
+    // actively being used (it warms on return instead).
+    enabled: activeTab === Tab.DASHBOARD,
   });
 
   // Track last auto-filtered max timestamp to prevent re-triggering (refs declared at top).
