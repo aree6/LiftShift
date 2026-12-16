@@ -111,6 +111,7 @@ export const guessDelimiter = (content: string): string => {
 };
 
 export {
+  normalizeSetOrderType,
   normalizeSetType,
   parseDuration,
   parseFlexibleDate,

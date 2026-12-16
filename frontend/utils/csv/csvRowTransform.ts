@@ -3,6 +3,7 @@ import type { WorkoutSet } from '../../types';
 import type { FieldMatch, Row, SemanticField, TransformContext } from './csvParserTypes';
 import {
   normalize,
+  normalizeSetOrderType,
   normalizeSetType,
   OUTPUT_DATE_FORMAT,
   parseDuration,
@@ -78,11 +79,23 @@ export const transformRow = (row: Row, context: TransformContext): WorkoutSet | 
   const parsedDate = dateData ? parseFlexibleDate(dateData.value) : undefined;
   if (!parsedDate) return null;
 
+  // Set type can live in an explicit "Set Type"/"type" column (Hevy) or in a
+  // set-order column that mixes numbers with markers (Strong: W/D/F, plus
+  // non-set "Rest Timer"/"Note" rows that should not become sets).
+  const setTypeData = getFieldValue(row, fieldMappings, 'setType');
+  const setOrderData = getFieldValue(row, fieldMappings, 'setIndex');
+  const setOrderType = normalizeSetOrderType(setOrderData?.value);
+  if (setOrderType === null) return null;
+  const hasExplicitSetType =
+    setTypeData !== undefined &&
+    setTypeData.value !== null &&
+    setTypeData.value !== undefined &&
+    String(setTypeData.value).trim() !== '';
+
   // Optional fields
   const workoutTitleData = getFieldValue(row, fieldMappings, 'workoutTitle');
   const endTimeData = getFieldValue(row, fieldMappings, 'endTime');
   const durationData = getFieldValue(row, fieldMappings, 'duration');
-  const setTypeData = getFieldValue(row, fieldMappings, 'setType');
   const weightData = getFieldValue(row, fieldMappings, 'weight');
   const weightUnitData = getFieldValue(row, fieldMappings, 'weightUnit');
   const repsData = getFieldValue(row, fieldMappings, 'reps');
@@ -142,7 +155,7 @@ export const transformRow = (row: Row, context: TransformContext): WorkoutSet | 
     superset_id: String(supersetData?.value ?? '').trim(),
     exercise_notes: String(notesData?.value ?? '').trim(),
     set_index: 0, // Calculated in post-processing
-    set_type: normalizeSetType(setTypeData?.value),
+    set_type: hasExplicitSetType ? normalizeSetType(setTypeData.value) : setOrderType,
     weight_kg,
     reps: repsData ? Math.max(0, parseFlexibleNumber(repsData.value, 0)) : 0,
     distance_km,
