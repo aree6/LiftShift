@@ -159,6 +159,26 @@ export const parseDuration = (value: unknown): number => {
 };
 
 /**
+ * Normalize a set-order column value (e.g. Strong's "Set" / "Set Order") into a set type.
+ *
+ * Order columns mix working-set numbers with markers. Strong writes W for warm-up,
+ * D for a drop set, and F for failure. A single-letter F is failure here, unlike
+ * normalizeSetType where F means a feeder set. Returns null for Strong's non-set
+ * marker rows ("Rest Timer", "Note") so callers can skip them.
+ */
+export const normalizeSetOrderType = (value: unknown): string | null => {
+  const s = String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  if (!s || /^\d+$/.test(s)) return 'normal';
+  if (s === 'resttimer' || s === 'note' || s === 'notes') return null;
+  if (/^w\d*$/.test(s)) return 'warmup';
+  if (/^d\d*$/.test(s)) return 'dropset';
+  if (/^f\d*$/.test(s)) return 'failure';
+
+  return normalizeSetType(value);
+};
+
+/**
  * Normalize set type to standard values.
  * These values match the SetTypeId in setClassification.ts
  */
