@@ -41,7 +41,7 @@ export const useDashboardIntensityEvolution = (args: {
         ? pickChartAggregation({ minTs, maxTs, preferred, maxPoints: DEFAULT_CHART_MAX_POINTS })
         : preferred;
 
-    const cacheKey = dashboardCacheKeys.intensityEvolution(filterCacheKey, rangeMode, mode);
+    const cacheKey = dashboardCacheKeys.intensityEvolution(filterCacheKey, rangeMode, mode, effectiveNow.getTime());
     return uniformDownsample(
       computationCache.getOrCompute(
         cacheKey,
@@ -54,7 +54,7 @@ export const useDashboardIntensityEvolution = (args: {
   }, [fullData, rangeMode, allAggregationMode, effectiveNow, filterCacheKey]);
 
   const intensityInsight = useMemo(() => {
-    const cacheKey = dashboardCacheKeys.intensityInsight(filterCacheKey, rangeMode);
+    const cacheKey = dashboardCacheKeys.intensityInsight(filterCacheKey, rangeMode, effectiveNow.getTime());
     return computationCache.getOrCompute(
       cacheKey,
       fullData,
@@ -65,23 +65,22 @@ export const useDashboardIntensityEvolution = (args: {
         const prevStart = startOfDay(subDays(currStart, days));
         const prevEnd = endOfDay(subDays(currStart, 1));
 
-        const countStyles = (start: Date, end: Date) => {
-          const counts = { Strength: 0, Hypertrophy: 0, Endurance: 0 };
-          for (const s of fullData) {
-            if (isWarmupSet(s)) continue;
-            const d = s.parsedDate;
-            if (!d) continue;
-            if (d < start || d > end) continue;
-            const reps = s.reps || 8;
-            if (reps <= 5) counts.Strength += 1;
-            else if (reps <= 12) counts.Hypertrophy += 1;
-            else counts.Endurance += 1;
-          }
-          return counts;
-        };
-
-        const last = countStyles(currStart, now);
-        const prev = countStyles(prevStart, prevEnd);
+        const last = { Strength: 0, Hypertrophy: 0, Endurance: 0 };
+        const prev = { Strength: 0, Hypertrophy: 0, Endurance: 0 };
+        // One pass for both windows instead of two full scans.
+        for (const s of fullData) {
+          if (isWarmupSet(s)) continue;
+          const d = s.parsedDate;
+          if (!d) continue;
+          let target: typeof last | null = null;
+          if (d >= currStart && d <= now) target = last;
+          else if (d >= prevStart && d <= prevEnd) target = prev;
+          if (!target) continue;
+          const reps = s.reps || 8;
+          if (reps <= 5) target.Strength += 1;
+          else if (reps <= 12) target.Hypertrophy += 1;
+          else target.Endurance += 1;
+        }
         const lastTotal = last.Strength + last.Hypertrophy + last.Endurance;
         const prevTotal = prev.Strength + prev.Hypertrophy + prev.Endurance;
         if (lastTotal <= 0 || prevTotal <= 0) return null;
