@@ -34,13 +34,15 @@ import { flexCacheKeys } from './utils/storage/cacheKeys';
 import { createFingerprintMatcher } from './utils/exercise/exerciseFingerprint';
 import { resolveDarkBgByMode, resolveLightBg } from './src/assets/images/misc/bgConfig';
 
-const CHUNK_RELOAD_KEY = 'liftshift_chunk_reload_once';
+const CHUNK_RELOAD_AT_KEY = 'liftshift_chunk_reload_at';
+const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
 
 const CHUNK_LOAD_ERROR_PATTERNS = [
   'dynamically imported module',
   'failed to fetch dynamically imported module',
   'importing a module script failed',
   'disallowed mime type',
+  'unable to preload css',
 ];
 
 const isChunkLoadError = (value: unknown): boolean => {
@@ -58,14 +60,27 @@ const isChunkLoadError = (value: unknown): boolean => {
   return CHUNK_LOAD_ERROR_PATTERNS.some((pattern) => lower.includes(pattern));
 };
 
-const tryRecoverFromChunkLoadError = (): void => {
+// Returns true when a reload was triggered. Callers must only preventDefault()
+// on the error when this returns true: Vite's preload helper catches the
+// dynamic import rejection and dispatches vite:preloadError; if the event is
+// defaultPrevented it swallows the rejection and resolves the import with
+// undefined instead of rethrowing. React.lazy then stores undefined and later
+// crashes with "Cannot read properties of undefined (reading 'default')".
+// Letting the event through when reload is on cooldown preserves the real
+// chunk-load error for error reporting instead of producing that crash.
+const tryRecoverFromChunkLoadError = (): boolean => {
   try {
-    if (sessionStorage.getItem(CHUNK_RELOAD_KEY) === '1') return;
-    sessionStorage.setItem(CHUNK_RELOAD_KEY, '1');
-    window.location.reload();
+    const lastReloadAt = Number(sessionStorage.getItem(CHUNK_RELOAD_AT_KEY) ?? 0);
+    const now = Date.now();
+    if (Number.isFinite(lastReloadAt) && lastReloadAt > 0 && now - lastReloadAt < CHUNK_RELOAD_COOLDOWN_MS) {
+      return false;
+    }
+    sessionStorage.setItem(CHUNK_RELOAD_AT_KEY, String(now));
   } catch {
-    window.location.reload();
+    return false;
   }
+  window.location.reload();
+  return true;
 };
 
 const formatRelativeTime = (ms: number): string => {
@@ -104,14 +119,16 @@ const App: React.FC = () => {
     const onVitePreloadError = (event: Event) => {
       const payload = (event as any)?.payload;
       if (!isChunkLoadError(payload)) return;
-      event.preventDefault();
-      tryRecoverFromChunkLoadError();
+      if (tryRecoverFromChunkLoadError()) {
+        event.preventDefault();
+      }
     };
 
     const onUnhandledRejection = (event: PromiseRejectionEvent) => {
       if (!isChunkLoadError(event.reason)) return;
-      event.preventDefault();
-      tryRecoverFromChunkLoadError();
+      if (tryRecoverFromChunkLoadError()) {
+        event.preventDefault();
+      }
     };
 
     window.addEventListener('vite:preloadError', onVitePreloadError as EventListener);
