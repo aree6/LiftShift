@@ -73,7 +73,7 @@ export const BuyMeACoffeeModal: React.FC<BuyMeACoffeeModalProps> = ({ isOpen, on
                 src={BMC_IFRAME_URL}
                 title="Buy Me a Coffee"
                 allow="payment; publickey-credentials-get *"
-                className="w-full h-full border-0"
+                className="ph-no-capture w-full h-full border-0"
                 sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-top-navigation allow-popups-to-escape-sandbox"
               />
             </div>

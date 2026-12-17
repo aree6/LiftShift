@@ -90,6 +90,13 @@ const ensurePosthogInitialized = (): void => {
         },
         capture_pageview: false,
         capture_pageleave: true,
+        // rrweb (session replay) traverses iframe content while mirroring
+        // mutations. On Firefox, walking a cross-origin iframe (the Buy Me a
+        // Coffee widget) throws SecurityError / "Permission denied to access
+        // property nodeType". Never record iframe contents.
+        session_recording: {
+          blockSelector: 'iframe',
+        },
       });
 
       try {

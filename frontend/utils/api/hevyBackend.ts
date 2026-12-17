@@ -178,7 +178,12 @@ export const hevyBackendValidateProApiKey = async (apiKey: string): Promise<bool
 
   if (!res.ok) {
     const msg = await parseError(res);
-    console.error('Hevy Pro API key validation failed:', { url, status: res.status, msg });
+    const detail = `status=${res.status}${msg ? ` msg=${msg}` : ''}`;
+    if (res.status >= 500) {
+      console.error(`Hevy Pro API key validation failed: ${detail}`);
+    } else {
+      console.warn(`Hevy Pro API key validation failed: ${detail}`);
+    }
     if (res.status === 404) {
       const notFound = new Error(
         'Backend returned 404 for Hevy Pro API key validation. Check that VITE_BACKEND_URL is correct (no trailing /api) and that your backend has been redeployed to the latest version.'
@@ -209,7 +214,16 @@ export const hevyBackendGetSetsWithProApiKey = async <TSet>(apiKey: string): Pro
 
   if (!res.ok) {
     const msg = await parseError(res);
-    console.error('Hevy Pro API key sets fetch failed:', { url, status: res.status, msg });
+    // 4xx responses are expected user-facing failures (bad/expired key, rate
+    // limit); keep them out of Error Tracking. Only unexpected 5xx responses
+    // log at error level, and log a string (logging an object was captured as
+    // "Hevy Pro API key sets fetch failed: [object Object]").
+    const detail = `status=${res.status}${msg ? ` msg=${msg}` : ''}`;
+    if (res.status >= 500) {
+      console.error(`Hevy Pro API key sets fetch failed: ${detail}`);
+    } else {
+      console.warn(`Hevy Pro API key sets fetch failed: ${detail}`);
+    }
     if (res.status === 404) {
       const notFound = new Error(
         'Backend returned 404 for Hevy Pro API key sync. Check that VITE_BACKEND_URL is correct (no trailing /api) and that your backend has been redeployed to the latest version.'

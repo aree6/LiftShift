@@ -1,9 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" translate="no">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=5.0, user-scalable=yes" />
     <meta name="theme-color" content="#0b1220" />
+    <!-- Browser translation rewrites React-managed text nodes, which breaks
+         removeChild/insertBefore during React commits. The app is English-only. -->
+    <meta name="google" content="notranslate" />
     <meta name='impact-site-verification' value='91d20f84-48ac-47d4-b538-9cfa7cd8fcf2'>
     
     <script>

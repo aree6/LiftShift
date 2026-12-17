@@ -5,6 +5,32 @@ import { DEFAULT_RAYS_COLOR } from './lightRaysTypes';
 import { FRAG_SHADER, VERT_SHADER } from './lightRaysShaders';
 import { getAnchorAndDir, hexToRgb } from './lightRaysUtils';
 
+// Keep probe attributes aligned with OGL's Renderer defaults so the second
+// getContext() call reuses the context we already verified.
+const WEBGL_CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
+  alpha: true,
+  depth: true,
+  stencil: false,
+  antialias: false,
+  premultipliedAlpha: false,
+  preserveDrawingBuffer: false,
+  powerPreference: 'default'
+};
+
+const createRenderableCanvas = (): HTMLCanvasElement | null => {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  try {
+    const gl =
+      canvas.getContext('webgl2', WEBGL_CONTEXT_ATTRIBUTES) ||
+      canvas.getContext('webgl', WEBGL_CONTEXT_ATTRIBUTES);
+    if (!gl) return null;
+  } catch {
+    return null;
+  }
+  return canvas;
+};
+
 const LightRays: React.FC<LightRaysProps> = ({
   raysOrigin = 'top-center' as RaysOrigin,
   raysColor = DEFAULT_RAYS_COLOR,
@@ -63,154 +89,187 @@ const LightRays: React.FC<LightRaysProps> = ({
       cleanupFunctionRef.current = null;
     }
 
+    let cancelled = false;
+
     const initializeWebGL = async () => {
       if (!containerRef.current) return;
 
       await new Promise(resolve => setTimeout(resolve, 10));
 
-      if (!containerRef.current) return;
+      if (cancelled || !containerRef.current) return;
 
-      const renderer = new Renderer({
-        // Cap DPR: fullscreen fragment shader at DPR 2 is pure GPU cost
-        // with no visible gain for soft light rays.
-        dpr: Math.min(window.devicePixelRatio, 1.5),
-        alpha: true
-      });
+      // Probe WebGL support before constructing OGL's Renderer. When context
+      // creation fails OGL logs 'unable to create webgl context' and then
+      // throws on `gl.renderer = this` ("Cannot set properties of null").
+      const canvas = createRenderableCanvas();
+      if (!canvas) return;
+
+      let renderer: Renderer;
+      try {
+        renderer = new Renderer({
+          canvas,
+          // Cap DPR: fullscreen fragment shader at DPR 2 is pure GPU cost
+          // with no visible gain for soft light rays.
+          dpr: Math.min(window.devicePixelRatio, 1.5),
+          alpha: true
+        });
+      } catch {
+        return;
+      }
       rendererRef.current = renderer;
 
-      const gl = renderer.gl;
-      gl.canvas.style.width = '100%';
-      gl.canvas.style.height = '100%';
+      try {
+        const gl = renderer.gl;
+        gl.canvas.style.width = '100%';
+        gl.canvas.style.height = '100%';
 
-      while (containerRef.current.firstChild) {
-        containerRef.current.removeChild(containerRef.current.firstChild);
-      }
-      containerRef.current.appendChild(gl.canvas);
-
-      const uniforms: Uniforms = {
-        iTime: { value: 0 },
-        iResolution: { value: [1, 1] },
-
-        rayPos: { value: [0, 0] },
-        rayDir: { value: [0, 1] },
-
-        raysColor: { value: hexToRgb(raysColor) },
-        raysSpeed: { value: raysSpeed },
-        lightSpread: { value: lightSpread },
-        rayLength: { value: rayLength },
-        pulsating: { value: pulsating ? 1.0 : 0.0 },
-        fadeDistance: { value: fadeDistance },
-        saturation: { value: saturation },
-        mousePos: { value: [0.5, 0.5] },
-        mouseInfluence: { value: mouseInfluence },
-        noiseAmount: { value: noiseAmount },
-        distortion: { value: distortion }
-      };
-      uniformsRef.current = uniforms;
-
-      const geometry = new Triangle(gl);
-      const program = new Program(gl, {
-        vertex: VERT_SHADER,
-        fragment: FRAG_SHADER,
-        uniforms
-      });
-      const mesh = new Mesh(gl, { geometry, program });
-      meshRef.current = mesh;
-
-      const updatePlacement = () => {
-        if (!containerRef.current || !renderer) return;
-
-        renderer.dpr = Math.min(window.devicePixelRatio, 1.5);
-
-        const { clientWidth: wCSS, clientHeight: hCSS } = containerRef.current;
-        renderer.setSize(wCSS, hCSS);
-
-        const dpr = renderer.dpr;
-        const w = wCSS * dpr;
-        const h = hCSS * dpr;
-
-        uniforms.iResolution.value = [w, h];
-
-        const { anchor, dir } = getAnchorAndDir(raysOrigin, w, h);
-        uniforms.rayPos.value = anchor;
-        uniforms.rayDir.value = dir;
-      };
-
-      const loop = (t: number) => {
-        if (!rendererRef.current || !uniformsRef.current || !meshRef.current) {
-          return;
+        while (containerRef.current.firstChild) {
+          containerRef.current.removeChild(containerRef.current.firstChild);
         }
+        containerRef.current.appendChild(gl.canvas);
 
-        // Hidden tab: skip GPU work, keep the rAF chain alive for resume.
-        // Freeze effect time too — wall-clock rAF timestamps leap across the
-        // hidden gap and would otherwise cause a visible time skip on return.
-        if (document.hidden) {
-          lastVisibleTRef.current = t;
-          animationIdRef.current = requestAnimationFrame(loop);
-          return;
-        }
-        if (lastVisibleTRef.current !== null) {
-          visibleTimeRef.current += Math.min(t - lastVisibleTRef.current, 100);
-        }
-        lastVisibleTRef.current = t;
+        const uniforms: Uniforms = {
+          iTime: { value: 0 },
+          iResolution: { value: [1, 1] },
 
-        uniforms.iTime.value = visibleTimeRef.current * 0.001;
+          rayPos: { value: [0, 0] },
+          rayDir: { value: [0, 1] },
 
-        if (followMouse && mouseInfluence > 0.0) {
-          const smoothing = 0.92;
+          raysColor: { value: hexToRgb(raysColor) },
+          raysSpeed: { value: raysSpeed },
+          lightSpread: { value: lightSpread },
+          rayLength: { value: rayLength },
+          pulsating: { value: pulsating ? 1.0 : 0.0 },
+          fadeDistance: { value: fadeDistance },
+          saturation: { value: saturation },
+          mousePos: { value: [0.5, 0.5] },
+          mouseInfluence: { value: mouseInfluence },
+          noiseAmount: { value: noiseAmount },
+          distortion: { value: distortion }
+        };
+        uniformsRef.current = uniforms;
 
-          smoothMouseRef.current.x = smoothMouseRef.current.x * smoothing + mouseRef.current.x * (1 - smoothing);
-          smoothMouseRef.current.y = smoothMouseRef.current.y * smoothing + mouseRef.current.y * (1 - smoothing);
+        const geometry = new Triangle(gl);
+        const program = new Program(gl, {
+          vertex: VERT_SHADER,
+          fragment: FRAG_SHADER,
+          uniforms
+        });
+        const mesh = new Mesh(gl, { geometry, program });
+        meshRef.current = mesh;
 
-          uniforms.mousePos.value = [smoothMouseRef.current.x, smoothMouseRef.current.y];
-        }
+        const updatePlacement = () => {
+          if (!containerRef.current || !renderer) return;
 
-        try {
-          renderer.render({ scene: mesh });
-          animationIdRef.current = requestAnimationFrame(loop);
-        } catch (error) {
-          console.warn('WebGL rendering error:', error);
-          return;
-        }
-      };
+          renderer.dpr = Math.min(window.devicePixelRatio, 1.5);
 
-      window.addEventListener('resize', updatePlacement);
-      updatePlacement();
-      animationIdRef.current = requestAnimationFrame(loop);
+          const { clientWidth: wCSS, clientHeight: hCSS } = containerRef.current;
+          renderer.setSize(wCSS, hCSS);
 
-      cleanupFunctionRef.current = () => {
-        if (animationIdRef.current) {
-          cancelAnimationFrame(animationIdRef.current);
-          animationIdRef.current = null;
-        }
+          const dpr = renderer.dpr;
+          const w = wCSS * dpr;
+          const h = hCSS * dpr;
 
-        window.removeEventListener('resize', updatePlacement);
+          uniforms.iResolution.value = [w, h];
 
-        if (renderer) {
-          try {
-            const canvas = renderer.gl.canvas;
-            const loseContextExt = renderer.gl.getExtension('WEBGL_lose_context');
-            if (loseContextExt) {
-              loseContextExt.loseContext();
-            }
+          const { anchor, dir } = getAnchorAndDir(raysOrigin, w, h);
+          uniforms.rayPos.value = anchor;
+          uniforms.rayDir.value = dir;
+        };
 
-            if (canvas && canvas.parentNode) {
-              canvas.parentNode.removeChild(canvas);
-            }
-          } catch (error) {
-            console.warn('Error during WebGL cleanup:', error);
+        const loop = (t: number) => {
+          if (!rendererRef.current || !uniformsRef.current || !meshRef.current) {
+            return;
           }
-        }
 
+          // Hidden tab: skip GPU work, keep the rAF chain alive for resume.
+          // Freeze effect time too — wall-clock rAF timestamps leap across the
+          // hidden gap and would otherwise cause a visible time skip on return.
+          if (document.hidden) {
+            lastVisibleTRef.current = t;
+            animationIdRef.current = requestAnimationFrame(loop);
+            return;
+          }
+          if (lastVisibleTRef.current !== null) {
+            visibleTimeRef.current += Math.min(t - lastVisibleTRef.current, 100);
+          }
+          lastVisibleTRef.current = t;
+
+          uniforms.iTime.value = visibleTimeRef.current * 0.001;
+
+          if (followMouse && mouseInfluence > 0.0) {
+            const smoothing = 0.92;
+
+            smoothMouseRef.current.x = smoothMouseRef.current.x * smoothing + mouseRef.current.x * (1 - smoothing);
+            smoothMouseRef.current.y = smoothMouseRef.current.y * smoothing + mouseRef.current.y * (1 - smoothing);
+
+            uniforms.mousePos.value = [smoothMouseRef.current.x, smoothMouseRef.current.y];
+          }
+
+          try {
+            renderer.render({ scene: mesh });
+            animationIdRef.current = requestAnimationFrame(loop);
+          } catch (error) {
+            console.warn('WebGL rendering error:', error);
+            return;
+          }
+        };
+
+        window.addEventListener('resize', updatePlacement);
+        updatePlacement();
+        animationIdRef.current = requestAnimationFrame(loop);
+
+        cleanupFunctionRef.current = () => {
+          if (animationIdRef.current) {
+            cancelAnimationFrame(animationIdRef.current);
+            animationIdRef.current = null;
+          }
+
+          window.removeEventListener('resize', updatePlacement);
+
+          if (renderer) {
+            try {
+              const canvas = renderer.gl.canvas;
+              const loseContextExt = renderer.gl.getExtension('WEBGL_lose_context');
+              if (loseContextExt) {
+                loseContextExt.loseContext();
+              }
+
+              if (canvas && canvas.parentNode) {
+                canvas.parentNode.removeChild(canvas);
+              }
+            } catch (error) {
+              console.warn('Error during WebGL cleanup:', error);
+            }
+          }
+
+          rendererRef.current = null;
+          uniformsRef.current = null;
+          meshRef.current = null;
+        };
+      } catch {
+        // Tear down a partially initialized renderer so the page keeps working
+        // without WebGL (older devices, blocked contexts, shader failures).
+        try {
+          const gl = renderer.gl;
+          if (gl) {
+            const loseContextExt = gl.getExtension('WEBGL_lose_context');
+            if (loseContextExt) loseContextExt.loseContext();
+            if (gl.canvas?.parentNode) gl.canvas.parentNode.removeChild(gl.canvas);
+          }
+        } catch {
+          // ignore cleanup failure
+        }
         rendererRef.current = null;
         uniformsRef.current = null;
         meshRef.current = null;
-      };
+      }
     };
 
-    initializeWebGL();
+    initializeWebGL().catch(() => {});
 
     return () => {
+      cancelled = true;
       if (cleanupFunctionRef.current) {
         cleanupFunctionRef.current();
         cleanupFunctionRef.current = null;

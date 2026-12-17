@@ -176,13 +176,25 @@ export const parseWorkoutCSVAsync = async (csvContent: string, options: ParseOpt
       g.clearTimeout(handle);
     };
 
+    const abortParser = (): void => {
+      const parser = parserRef;
+      parserRef = null;
+      if (parser && typeof (parser as Papa.Parser).abort === 'function') {
+        try {
+          (parser as Papa.Parser).abort();
+        } catch {
+          // PapaParse worker abort races its own completion handler
+          // (userComplete on an already-terminated worker). The parse is
+          // already being rejected, so ignore the race.
+        }
+      }
+    };
+
     const rejectOnce = (err: Error): void => {
       if (settled) return;
       settled = true;
       if (idleHandle !== null) cancelIdle(idleHandle);
-      if (parserRef && typeof (parserRef as Papa.Parser).abort === 'function') {
-        (parserRef as Papa.Parser).abort();
-      }
+      abortParser();
       reject(err);
     };
 
@@ -340,6 +352,9 @@ export const parseWorkoutCSVAsync = async (csvContent: string, options: ParseOpt
         }
       },
       complete: (results?: Papa.ParseResult<Row>) => {
+        // Worker is finished/deleted once complete fires; never call abort()
+        // on it afterwards (PapaParse throws on the stale worker id).
+        parserRef = null;
         const finalResults = results ?? { data: [], errors: [], meta: {} as Papa.ParseMeta };
         if (finalResults.meta?.fields && headers.length === 0) {
           headers = finalResults.meta.fields;
