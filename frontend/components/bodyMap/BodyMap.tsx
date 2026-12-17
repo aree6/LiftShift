@@ -169,6 +169,14 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
   }, [onPartHover, applyColors, hoveredMuscleIdsOverride]);
 
   const handleMouseOut = useCallback((e: MouseEvent) => {
+    const target = e.target as Element;
+    const group = target.closest?.('g[id]');
+    const related = e.relatedTarget as Element | null;
+    // Moving between paths within the same muscle group bubbles a mouseout
+    // immediately followed by mouseover; clearing/recoloring there caused a
+    // full SVG style sweep per path boundary.
+    if (group && related && related.closest?.('g[id]') === group) return;
+
     const hadHover = hoveredMuscleRef.current !== null;
     hoveredMuscleRef.current = null;
     // Only the first mouseout (leaving the hovered group into a non-muscle
