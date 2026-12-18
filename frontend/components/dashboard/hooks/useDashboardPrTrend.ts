@@ -47,7 +47,7 @@ export const useDashboardPrTrend = (args: {
         ? pickChartAggregation({ minTs, maxTs, preferred, maxPoints: DEFAULT_CHART_MAX_POINTS })
         : preferred;
 
-    const cacheKey = dashboardCacheKeys.prTrend(filterCacheKey, rangeMode, mode);
+    const cacheKey = dashboardCacheKeys.prTrend(filterCacheKey, rangeMode, mode, effectiveNow.getTime());
     return uniformDownsample(
       computationCache.getOrCompute(
         cacheKey,

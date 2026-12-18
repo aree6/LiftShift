@@ -27,7 +27,7 @@ import { usePlatformDeepLink } from './app/navigation';
 import { useAppAuth } from './hooks/auth';
 import { useAppNavigation } from './hooks/app';
 import { useAppCalendarFilters } from './hooks/app';
-import { useAppPreferences } from './hooks/app';
+import { useAppPreferences, getDataAgeInfo } from './hooks/app';
 import { AppFilterControls } from './app/ui';
 import { AppShell } from './app/ui';
 import { useAppSideEffects } from './app/state';
@@ -383,6 +383,18 @@ const App: React.FC = () => {
     clearInitialMuscleForAnalysis,
   } = useAppNavigation();
 
+  // One parsedData scan feeds calendar effective-now, data-age staleness and
+  // the latest-workout timestamp (was previously repeated across 3-4 memos/effects).
+  const { calendarEffectiveNow, dataAgeInfo, latestDataTs } = useMemo(() => {
+    const dataBasedNow = getEffectiveNowFromWorkoutData(parsedData, new Date(0));
+    const latestTs = dataBasedNow.getTime() > 0 ? dataBasedNow.getTime() : 0;
+    return {
+      calendarEffectiveNow: latestTs > 0 ? dataBasedNow : new Date(),
+      dataAgeInfo: getDataAgeInfo(dataBasedNow),
+      latestDataTs: latestTs,
+    };
+  }, [parsedData]);
+
   const {
     selectedMonth,
     selectedDay,
@@ -405,11 +417,7 @@ const App: React.FC = () => {
     clearAllFilters,
   } = useAppCalendarFilters({
     parsedData,
-    effectiveNow: useMemo(() => {
-      // Always use actual current date for calendar
-      const dataBasedNow = getEffectiveNowFromWorkoutData(parsedData, new Date(0));
-      return dataBasedNow.getTime() > 0 ? dataBasedNow : new Date();
-    }, [parsedData]),
+    effectiveNow: calendarEffectiveNow,
   });
 
   // Stable data-ingest callbacks so useAppAuth/useStartupAutoLoad handler memos
@@ -498,7 +506,7 @@ const App: React.FC = () => {
     finishProgress,
   });
 
-  const { filteredEffectiveNow, calendarEffectiveNow, dataAgeInfo, dailySummaries, exerciseStats } = useAppDerivedData({
+  const { filteredEffectiveNow, dailySummaries, exerciseStats } = useAppDerivedData({
     parsedData,
     filteredData,
     filterCacheKey,
@@ -541,26 +549,21 @@ const App: React.FC = () => {
     if (hasActiveCalendarFilter) return; // Don't override user filter
     if (parsedData.length === 0) return; // Wait for data
     
-    // Find actual min/max dates from data
-    let minTs = Number.POSITIVE_INFINITY;
-    let maxTs = 0;
-    for (const s of parsedData) {
-      if (!s.parsedDate) continue;
-      const ts = s.parsedDate.getTime();
-      if (ts < minTs) minTs = ts;
-      if (ts > maxTs) maxTs = ts;
-    }
-    
+    if (!minDate || !maxDate) return;
+    // Range bounds already computed from the same parsedData in useAppCalendarFilters
+    // (day-normalized the same way the filter applies them).
+    const maxKey = maxDate.getTime();
+
     // Only auto-filter if we haven't filtered this exact max timestamp before
     // This handles: new uploads (different timestamp), clears (ref survives), reloads
-    if (!Number.isFinite(minTs) || maxTs <= 0 || lastAutoFilteredMaxTs.current === maxTs) return;
-    
-    lastAutoFilteredMaxTs.current = maxTs;
+    if (lastAutoFilteredMaxTs.current === maxKey) return;
+
+    lastAutoFilteredMaxTs.current = maxKey;
     setSelectedRange({ 
-      start: new Date(minTs), 
-      end: new Date(maxTs) 
+      start: minDate, 
+      end: maxDate 
     });
-  }, [dataAgeInfo?.isStale, hasActiveCalendarFilter, parsedData]);
+  }, [dataAgeInfo?.isStale, hasActiveCalendarFilter, minDate, maxDate]);
 
   const filterControls = useMemo(
     () => (
@@ -627,13 +630,7 @@ const App: React.FC = () => {
 
     if (dataAgeShownRef.current) return;
 
-    let latestMs = 0;
-    for (const s of parsedData) {
-      if (s.parsedDate) {
-        const ts = s.parsedDate.getTime();
-        if (ts > latestMs) latestMs = ts;
-      }
-    }
+    const latestMs = latestDataTs;
 
     if (latestMs > 0) {
       const msAgo = Date.now() - latestMs;
@@ -707,7 +704,7 @@ const App: React.FC = () => {
          }
        };
     }
-  }, [parsedData, showColdStartOverlay, onboarding?.intent, filterCacheKey]);
+  }, [latestDataTs, showColdStartOverlay, onboarding?.intent, filterCacheKey]);
 
   useEffect(() => {
     if (onboarding?.intent === 'initial') return;

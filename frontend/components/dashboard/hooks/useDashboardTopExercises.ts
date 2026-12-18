@@ -44,7 +44,7 @@ export const useDashboardTopExercises = (args: {
   const topExercisesData = useMemo(() => getTopExercisesRadial(exerciseStats).slice(0, 4), [exerciseStats]);
 
   const topExercisesBarData = useMemo(() => {
-    const cacheKey = dashboardCacheKeys.topExercisesBar(filterCacheKey, topExerciseMode);
+    const cacheKey = dashboardCacheKeys.topExercisesBar(filterCacheKey, topExerciseMode, effectiveNow.getTime());
     return computationCache.getOrCompute(
       cacheKey,
       fullData,
@@ -75,46 +75,17 @@ export const useDashboardTopExercises = (args: {
 
   const topExercisesInsight = useMemo(() => {
     const barKey = topExercisesBarData.map((x) => `${x.name}:${x.count}`).join('|');
-    const cacheKey = dashboardCacheKeys.topExercisesInsight(filterCacheKey, topExerciseMode, barKey);
+    const cacheKey = dashboardCacheKeys.topExercisesInsight(filterCacheKey, topExerciseMode, barKey, effectiveNow.getTime());
     return computationCache.getOrCompute(
       cacheKey,
       fullData,
       () => {
         const now = effectiveNow;
-        const getSetCountBetween = (start: Date | null, end: Date) => {
-          let count = 0;
-          for (const s of fullData) {
-            if (isWarmupSet(s)) continue;
-            const d = s.parsedDate;
-            if (!d) continue;
-            if (d > end) continue;
-            if (start && d < start) continue;
-            count += 1;
-          }
-          return count;
-        };
-
-        const getWorkoutCountBetween = (start: Date | null, end: Date) => {
-          const sessions = new Set<string>();
-          for (const s of fullData) {
-            if (isWarmupSet(s)) continue;
-            const d = s.parsedDate;
-            if (!d) continue;
-            if (d > end) continue;
-            if (start && d < start) continue;
-            const key = getSessionKey(s);
-            if (!key) continue;
-            sessions.add(key);
-          }
-          return sessions.size;
-        };
-
         const sumShown = topExercisesBarData.reduce((acc, x) => acc + (x.count || 0), 0);
         const top = topExercisesBarData[0];
         const topShare = sumShown > 0 && top ? safePct(top.count || 0, sumShown) : 0;
 
         if (topExerciseMode === 'all') {
-          if (!top) return { windowLabel: 'All time', delta: null, top, topShare } as TopExercisesInsight;
           return { windowLabel: 'All time', delta: null, top, topShare } as TopExercisesInsight;
         }
 
@@ -123,10 +94,31 @@ export const useDashboardTopExercises = (args: {
         const prevStart = subDays(now, windowDays * 2);
         const prevEnd = subDays(now, windowDays);
 
-        const currentSets = getSetCountBetween(start, now);
-        const prevSets = getSetCountBetween(prevStart, prevEnd);
-        const currentWorkouts = getWorkoutCountBetween(start, now);
-        const prevWorkouts = getWorkoutCountBetween(prevStart, prevEnd);
+        // One scan computes sets + distinct sessions for both the current and
+        // previous windows (previously four separate full-history passes).
+        let currentSets = 0;
+        let prevSets = 0;
+        const currentSessions = new Set<string>();
+        const prevSessions = new Set<string>();
+        for (const s of fullData) {
+          if (isWarmupSet(s)) continue;
+          const d = s.parsedDate;
+          if (!d) continue;
+          const inCurrent = d >= start && d <= now;
+          const inPrev = d >= prevStart && d <= prevEnd;
+          if (!inCurrent && !inPrev) continue;
+          const key = getSessionKey(s);
+          if (inCurrent) {
+            currentSets += 1;
+            if (key) currentSessions.add(key);
+          }
+          if (inPrev) {
+            prevSets += 1;
+            if (key) prevSessions.add(key);
+          }
+        }
+        const currentWorkouts = currentSessions.size;
+        const prevWorkouts = prevSessions.size;
 
         const windowLabel = topExerciseMode === 'weekly' ? '7d' : topExerciseMode === 'yearly' ? '365d' : '30d';
         const eligible = currentWorkouts >= 2 && prevWorkouts >= 2;
@@ -152,7 +144,7 @@ export const useDashboardTopExercises = (args: {
         : preferred;
 
     const namesKey = names.join('|');
-    const cacheKey = dashboardCacheKeys.topExercisesOverTime(filterCacheKey, rangeMode, mode, namesKey);
+    const cacheKey = dashboardCacheKeys.topExercisesOverTime(filterCacheKey, rangeMode, mode, namesKey, effectiveNow.getTime());
     return uniformDownsample(
       computationCache.getOrCompute(
         cacheKey,
