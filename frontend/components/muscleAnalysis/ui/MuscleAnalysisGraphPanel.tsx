@@ -104,7 +104,6 @@ interface MuscleAnalysisGraphPanelProps {
     formattedPercent: string;
   } | null;
   trendData: Array<{ period: string; timestamp: number; sets: number }>;
-  legendTrendData: Array<{ period: string; timestamp: number; sets: number }>;
   windowedSelectionBreakdown: { totalSetsInWindow: number } | null;
   clearSelection: () => void;
   /** Pre-computed hypertrophy score for the selected muscle (0-100) */
@@ -202,7 +201,6 @@ export const MuscleAnalysisGraphPanel: React.FC<MuscleAnalysisGraphPanelProps> =
       volumeThresholds,
       volumeDelta,
       trendData,
-      legendTrendData,
       windowedSelectionBreakdown,
       clearSelection,
       hypertrophyScore,

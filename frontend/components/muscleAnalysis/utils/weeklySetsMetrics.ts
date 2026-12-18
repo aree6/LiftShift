@@ -5,6 +5,27 @@ import type { WeeklySetsWindow } from '../../../utils/muscle/analytics';
 import { computeDailySvgMuscleVolumes } from '../../../utils/muscle/volume';
 import { formatDeltaPercentage, getDeltaFormatPreset } from '../../../utils/format/deltaFormat';
 import { getMuscleIdForDetailedSvgId, MUSCLE_IDS } from '../../../utils/muscle/mapping';
+import { computationCache } from '../../../utils/storage/computationCache';
+
+/**
+ * Cached base daily SVG muscle volumes.
+ *
+ * The result depends only on (data, assetsMap, secondarySetMultiplier), so
+ * caching it by data hash + assets size + multiplier lets selection/window
+ * switches reuse it instead of recomputing from scratch. Callers must not
+ * mutate the returned array (current consumers only read/filter/map it).
+ */
+export const getCachedDailySvgMuscleVolumes = (
+  data: WorkoutSet[],
+  assetsMap: Map<string, ExerciseAsset>,
+  secondarySetMultiplier = 0.5,
+) =>
+  computationCache.getOrCompute(
+    `muscleDailySvgVolumes:v1:assets:${assetsMap.size}:sec:${secondarySetMultiplier}`,
+    data,
+    () => computeDailySvgMuscleVolumes(data, assetsMap, secondarySetMultiplier),
+    { ttl: 10 * 60 * 1000 },
+  );
 
 
 export const aggregateDailyToMuscle = (daily: ReturnType<typeof computeDailySvgMuscleVolumes>) => {
@@ -30,6 +51,7 @@ export const computeWeeklySetsSummary = (args: {
   selectedSubjectKeys: string[];
   data: WorkoutSet[];
   effectiveNow: Date;
+  secondarySetMultiplier?: number;
 }): number | null => {
   const {
     assetsMap,
@@ -37,12 +59,13 @@ export const computeWeeklySetsSummary = (args: {
     selectedSubjectKeys,
     data,
     effectiveNow,
+    secondarySetMultiplier = 0.5,
   } = args;
 
   if (!assetsMap) return null;
   if (!windowStart) return null;
 
-  const daily = aggregateDailyToMuscle(computeDailySvgMuscleVolumes(data, assetsMap));
+  const daily = aggregateDailyToMuscle(getCachedDailySvgMuscleVolumes(data, assetsMap, secondarySetMultiplier));
 
   const getDaySum = (day: { muscles: ReadonlyMap<string, number> }) => {
     if (selectedSubjectKeys.length > 0) {
@@ -84,6 +107,7 @@ export const computeWeeklySetsDelta = (args: {
   data: WorkoutSet[];
   effectiveNow: Date;
   allTimeWindowStart: Date | null;
+  secondarySetMultiplier?: number;
 }): WeeklySetsDeltaResult | null => {
   const {
     assetsMap,
@@ -93,6 +117,7 @@ export const computeWeeklySetsDelta = (args: {
     data,
     effectiveNow,
     allTimeWindowStart,
+    secondarySetMultiplier = 0.5,
   } = args;
 
   if (!assetsMap) return null;
@@ -109,7 +134,7 @@ export const computeWeeklySetsDelta = (args: {
 
   const clampedPreviousStart = allTimeWindowStart && allTimeWindowStart > previousStart ? allTimeWindowStart : previousStart;
 
-  const daily = aggregateDailyToMuscle(computeDailySvgMuscleVolumes(data, assetsMap));
+  const daily = aggregateDailyToMuscle(getCachedDailySvgMuscleVolumes(data, assetsMap, secondarySetMultiplier));
 
   const sumInRange = (start: Date, end: Date) => {
     const total = daily.reduce((acc, day) => {

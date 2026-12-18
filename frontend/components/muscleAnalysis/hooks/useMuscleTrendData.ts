@@ -1,18 +1,31 @@
 import { useMemo } from 'react';
 import { differenceInCalendarDays } from 'date-fns';
 import type { WorkoutSet, ExerciseStats } from '../../../types';
-import { computeWeeklySetsDelta } from '../utils/weeklySetsMetrics';
+import { computeWeeklySetsDelta, getCachedDailySvgMuscleVolumes } from '../utils/weeklySetsMetrics';
 import type { WeeklySetsWindow } from '../../../utils/muscle/analytics';
-import { computeDailySvgMuscleVolumes, computeWindowedExerciseBreakdown } from '../../../utils/muscle/volume';
+import { computeWindowedExerciseBreakdown } from '../../../utils/muscle/volume';
 import { MUSCLE_ID_TO_DETAILED_SVG_IDS, MUSCLE_IDS } from '../../../utils/muscle/mapping';
 import { getWeeklyVolumeSetWeight } from '../../../utils/analysis/classification';
-import type { NormalizedMuscleGroup } from '../../../utils/muscle/analytics';
 import type { ExerciseAsset } from '../../../utils/data/exerciseAssets';
 import { computationCache } from '../../../utils/storage/computationCache';
 import { muscleCacheKeys } from '../../../utils/storage/cacheKeys';
 import { getVolumeThresholds, type TrainingLevel } from '../../../utils/muscle/hypertrophy/muscleParams';
 import { useTrainingLevel } from '../../../hooks/app/useTrainingLevel';
 import { analyzeExerciseTrendCore } from '../../../utils/analysis/exerciseTrend';
+import { getExerciseTrendMode, type ExerciseTrendMode } from '../../../utils/storage/localStorage';
+
+// Reverse of MUSCLE_ID_TO_DETAILED_SVG_IDS, built once. First entry wins for
+// SVG ids listed under multiple muscles (e.g. gluteus-maximus under both
+// glutes and adductors), matching the previous scan-and-break aggregation.
+const SVG_ID_TO_MUSCLE_ID: ReadonlyMap<string, string> = (() => {
+  const map = new Map<string, string>();
+  for (const [muscleId, detailedIds] of Object.entries(MUSCLE_ID_TO_DETAILED_SVG_IDS)) {
+    for (const svgId of detailedIds as readonly string[]) {
+      if (!map.has(svgId)) map.set(svgId, muscleId);
+    }
+  }
+  return map;
+})();
 
 interface UseMuscleTrendDataParams {
   data: WorkoutSet[];
@@ -23,14 +36,13 @@ interface UseMuscleTrendDataParams {
   allTimeWindowStart: Date | null;
   weeklySetsWindow: WeeklySetsWindow;
   selectedSubjectKeys: string[];
-  groupWeeklyRatesBySubject: Map<string, number> | null;
   muscleRatesMap: Map<string, number>;
-  muscleVolume: Map<string, { sets: number }>;
-  windowedGroupVolumes: Map<NormalizedMuscleGroup, number>;
   muscleVolumes: Map<string, number>;
   filterCacheKey: string;
   secondarySetMultiplier: number;
   exerciseStats?: ExerciseStats[];
+  /** Configured exercise trend mode; falls back to the stored preference when omitted. */
+  exerciseTrendMode?: ExerciseTrendMode;
 }
 
 export const useMuscleTrendData = ({
@@ -42,13 +54,18 @@ export const useMuscleTrendData = ({
   allTimeWindowStart,
   weeklySetsWindow,
   selectedSubjectKeys,
-  groupWeeklyRatesBySubject,
   muscleRatesMap,
   muscleVolumes,
   filterCacheKey,
   secondarySetMultiplier,
   exerciseStats,
+  exerciseTrendMode,
 }: UseMuscleTrendDataParams) => {
+  // Configured preference (storage default is 'reactive', preserving prior
+  // hardcoded behaviour for default users). Read per render so a preference
+  // change is picked up without needing the prop to be threaded from above.
+  const resolvedExerciseTrendMode: ExerciseTrendMode =
+    exerciseTrendMode ?? getExerciseTrendMode();
   // Use shared hook for training level calculation (matches Dashboard)
   const { trainingLevel } = useTrainingLevel(data, effectiveNow);
 
@@ -98,14 +115,15 @@ export const useMuscleTrendData = ({
       data,
       effectiveNow,
       allTimeWindowStart,
+      secondarySetMultiplier,
     });
-  }, [assetsMap, windowStart, weeklySetsWindow, selectedSubjectKeys, data, effectiveNow, allTimeWindowStart]);
+  }, [assetsMap, windowStart, weeklySetsWindow, selectedSubjectKeys, data, effectiveNow, allTimeWindowStart, secondarySetMultiplier]);
 
   const trendData = useMemo(() => {
     if (!assetsMap || data.length === 0 || !windowStart) return [];
 
-    // Create a hash of selected keys for cache key
-    const selectedKeysHash = selectedSubjectKeys.sort().join(',') || 'all';
+    // Create a hash of selected keys for cache key (copy: sort() mutates in place)
+    const selectedKeysHash = [...selectedSubjectKeys].sort().join(',') || 'all';
     const cacheKey = muscleCacheKeys.trendDataWithMultiplier(
       filterCacheKey,
       weeklySetsWindow,
@@ -118,8 +136,8 @@ export const useMuscleTrendData = ({
       cacheKey,
       data,
       () => {
-        // Get daily volumes
-        const dailyVolumes = computeDailySvgMuscleVolumes(data, assetsMap, secondarySetMultiplier);
+        // Get daily volumes (cached base computation, shared across selections/windows)
+        const dailyVolumes = getCachedDailySvgMuscleVolumes(data, assetsMap, secondarySetMultiplier);
 
         // Filter to window and calculate cumulative averages
         const windowedDaily = dailyVolumes.filter(d => d.date >= windowStart && d.date <= effectiveNow);
@@ -132,14 +150,10 @@ export const useMuscleTrendData = ({
           // For muscle mode, aggregate detailed SVG parts into muscle IDs using MAX
           const muscleTotals = new Map<string, number>();
           for (const [k, v] of day.muscles.entries()) {
-            // Find which muscle this SVG id belongs to
-            for (const [muscleId, detailedIds] of Object.entries(MUSCLE_ID_TO_DETAILED_SVG_IDS)) {
-              if ((detailedIds as readonly string[]).includes(k)) {
-                const current = muscleTotals.get(muscleId) ?? 0;
-                if (v > current) muscleTotals.set(muscleId, v);
-                break;
-              }
-            }
+            const muscleId = SVG_ID_TO_MUSCLE_ID.get(k);
+            if (!muscleId) continue;
+            const current = muscleTotals.get(muscleId) ?? 0;
+            if (v > current) muscleTotals.set(muscleId, v);
           }
           
           if (keys.length > 0) {
@@ -177,65 +191,10 @@ export const useMuscleTrendData = ({
     );
   }, [assetsMap, data, windowStart, effectiveNow, weeklySetsWindow, selectedSubjectKeys, filterCacheKey, secondarySetMultiplier]);
 
-  // Compute legend trend data - based on MAX muscle (to show overdrive if any muscle is in overdrive)
-  const legendTrendData = useMemo(() => {
-    if (!assetsMap || data.length === 0 || !windowStart) return [];
-
-    const cacheKey = muscleCacheKeys.trendDataWithMultiplier(
-      filterCacheKey,
-      weeklySetsWindow,
-      'muscle',
-      'all',
-      secondarySetMultiplier
-    );
-
-    return computationCache.getOrCompute(
-      cacheKey,
-      data,
-      () => {
-        const dailyVolumes = computeDailySvgMuscleVolumes(data, assetsMap, secondarySetMultiplier);
-        const windowedDaily = dailyVolumes.filter(d => d.date >= windowStart && d.date <= effectiveNow);
-        if (windowedDaily.length === 0) return [];
-
-        const getDayMax = (day: { muscles: ReadonlyMap<string, number> }) => {
-          const muscleTotals = new Map<string, number>();
-          for (const [k, v] of day.muscles.entries()) {
-            for (const [muscleId, detailedIds] of Object.entries(MUSCLE_ID_TO_DETAILED_SVG_IDS)) {
-              if ((detailedIds as readonly string[]).includes(k)) {
-                const current = muscleTotals.get(muscleId) ?? 0;
-                if (v > current) muscleTotals.set(muscleId, v);
-                break;
-              }
-            }
-          }
-          let max = 0;
-          for (const v of muscleTotals.values()) {
-            if (v > max) max = v;
-          }
-          return max;
-        };
-
-        const result: Array<{ period: string; timestamp: number; sets: number }> = [];
-        
-        for (const day of windowedDaily) {
-          const maxSets = getDayMax(day);
-          result.push({
-            period: day.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-            timestamp: day.date.getTime(),
-            sets: Math.round(maxSets * 10) / 10,
-          });
-        }
-
-        return result;
-      },
-      { ttl: 10 * 60 * 1000 }
-    );
-  }, [assetsMap, data, windowStart, effectiveNow, weeklySetsWindow, filterCacheKey, secondarySetMultiplier]);
-
   const windowedSelectionBreakdown = useMemo(() => {
     if (!assetsMap || !breakdownStart) return null;
 
-    const selectedKeysHash = selectedSubjectKeys.sort().join(',') || 'all';
+    const selectedKeysHash = [...selectedSubjectKeys].sort().join(',') || 'all';
     const cacheKey = muscleCacheKeys.exerciseBreakdownWithMultiplier(
       filterCacheKey,
       breakdownStart.getTime(),
@@ -264,13 +223,22 @@ export const useMuscleTrendData = ({
     );
   }, [assetsMap, breakdownStart, effectiveNow, selectedSubjectKeys, data, filterCacheKey, secondarySetMultiplier]);
 
+  // O(1) name -> stats lookup (first entry wins, matching Array.find semantics)
+  const exerciseStatsByName = useMemo(() => {
+    const map = new Map<string, ExerciseStats>();
+    for (const s of exerciseStats ?? []) {
+      if (!map.has(s.name)) map.set(s.name, s);
+    }
+    return map;
+  }, [exerciseStats]);
+
   const contributingExercises = useMemo(() => {
     if (!windowedSelectionBreakdown) return [];
-    
+
     const calculateExerciseStrengthTrend = (exerciseName: string): { diffPct: number | null; label: string | null } | null => {
-      const stats = exerciseStats?.find(s => s.name === exerciseName);
+      const stats = exerciseStatsByName.get(exerciseName);
       if (!stats) return null;
-      const trendResult = analyzeExerciseTrendCore(stats, { trendMode: 'reactive' });
+      const trendResult = analyzeExerciseTrendCore(stats, { trendMode: resolvedExerciseTrendMode });
       if (trendResult.diffPct === null || trendResult.diffPct === undefined) return { diffPct: null, label: null };
       const prefix = trendResult.diffPct > 0 ? '+' : '';
       return { 
@@ -290,7 +258,7 @@ export const useMuscleTrendData = ({
       });
     });
     return exercises.sort((a, b) => b.sets - a.sets);
-  }, [windowedSelectionBreakdown, exerciseStats]);
+  }, [windowedSelectionBreakdown, exerciseStatsByName, resolvedExerciseTrendMode]);
 
   const totalSets = useMemo(() => {
     let sum = 0;
@@ -313,7 +281,6 @@ export const useMuscleTrendData = ({
     volumeThresholds,
     weeklySetsDelta,
     trendData,
-    legendTrendData,
     windowedSelectionBreakdown,
     contributingExercises,
     totalSets,

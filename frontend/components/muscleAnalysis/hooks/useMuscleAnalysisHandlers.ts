@@ -118,9 +118,10 @@ export const useMuscleAnalysisHandlers = ({
       return;
     }
 
+    // Tooltip itself is built by the hoverContext effect below (also refreshes
+    // it when buildTooltip inputs change while hovering).
     setHoverContext({ muscleId, rect });
-    setHoverTooltip(buildTooltip(muscleId, rect));
-  }, [buildTooltip, setHoverTooltip]);
+  }, [setHoverTooltip]);
 
   useEffect(() => {
     if (!hoverContext) return;
