@@ -24,7 +24,6 @@ import { DETAILED_SVG_ID_TO_MUSCLE_ID } from '../mapping/muscleSvgMappings';
 import { MUSCLE_NAMES, type MuscleId } from '../mapping/muscleIds';
 import { analyzeExerciseTrendCore, type ExerciseTrendCoreResult } from '../../analysis/exerciseTrend/exerciseTrendCore';
 import { toLocalDateKey } from '../../date/dateKeys';
-import { toLocalDateKey } from '../../date/dateKeys';
 
 /**
  * Map a raw muscle name (from exercise assets) to muscle IDs.
