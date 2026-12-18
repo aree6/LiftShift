@@ -20,6 +20,8 @@ interface DashboardWarmupArgs {
   effectiveNow: Date;
   weightUnit: WeightUnit;
   secondarySetMultiplier: number;
+  /** Warm only when the dashboard is the active view (defaults true). */
+  enabled?: boolean;
 }
 
 /**
@@ -47,6 +49,7 @@ export function useDashboardWarmup({
   effectiveNow,
   weightUnit,
   secondarySetMultiplier,
+  enabled = true,
 }: DashboardWarmupArgs): boolean {
   const [isWarming, setIsWarming] = useState(false);
   const warmedRef = useRef<{ key: string; data: WorkoutSet[] } | null>(null);
@@ -62,6 +65,7 @@ export function useDashboardWarmup({
   const effectiveNowTime = effectiveNow?.getTime() ?? 0;
 
   useEffect(() => {
+    if (!enabled) return;
     if (filteredData.length === 0) return;
     if (warmedRef.current?.key === filterCacheKey && warmedRef.current?.data === filteredData) return;
 
@@ -177,7 +181,7 @@ export function useDashboardWarmup({
         setIsWarming(false);
       }
     };
-  }, [filteredData, filterCacheKey, effectiveNowTime, weightUnit, secondarySetMultiplier]);
+  }, [filteredData, filterCacheKey, effectiveNowTime, weightUnit, secondarySetMultiplier, enabled]);
 
   return isWarming;
 }
