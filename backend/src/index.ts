@@ -150,7 +150,9 @@ const getCachedResponse = async <T>(key: string, compute: () => Promise<T>): Pro
 app.set('trust proxy', 1);
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '1mb' }));
+// Body parsing is scoped to the API routes below (after the PostHog proxies)
+// so proxied analytics POST bodies pass through untouched instead of being
+// consumed/rejected by express.json's 1 MB limit.
 
 // Minimal security headers (API backend, no static content).
 // No helmet dependency needed for these three.
@@ -319,6 +321,7 @@ app.options(`${posthogStaticPath}/{*splat}`, (req, res) => {
 app.use(posthogStaticPath, posthogAssetProxy);
 app.use(posthogProxyPath, posthogProxy);
 
+app.use('/api', express.json({ limit: '1mb' }));
 app.use('/api/hevy', createHevyRouter({ loginLimiter, requireAuthTokenHeader, getCachedResponse }));
 app.use('/api/hevy', createHevyProRouter({ loginLimiter: hevyProLimiter, getCachedResponse }));
 app.use('/api/lyfta', createLyftaRouter({ loginLimiter: lyftaLimiter, getCachedResponse }));

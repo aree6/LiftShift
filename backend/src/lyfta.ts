@@ -187,11 +187,8 @@ export const lyfatGetAllWorkouts = async (
     );
     for (const response of responses) {
       assertValidPageShape(response);
-      // Empty non-first page inside the advertised total_pages is a
-      // suspicious partial response — fail instead of caching a truncated sync.
-      if (response.workouts.length === 0) {
-        throw invalidResponse();
-      }
+      // Empty tail pages are tolerated (same as before); malformed bodies are
+      // already rejected above.
       allWorkouts.push(...response.workouts);
     }
     page += batch.length;
@@ -310,9 +307,6 @@ export const lyfatGetAllWorkoutSummaries = async (
     );
     for (const response of responses) {
       assertValidPageShape(response);
-      if (response.workouts.length === 0) {
-        throw invalidResponse();
-      }
       allSummaries.push(...response.workouts);
     }
     page += batch.length;
