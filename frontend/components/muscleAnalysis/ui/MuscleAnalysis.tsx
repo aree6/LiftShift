@@ -215,7 +215,7 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     setSelectedMuscle,
     selectedSvgIdForUrlRef,
     clearSelectionUrl,
-    updateSelectionUrl: (payload: { svgId: string; window: WeeklySetsWindow }) => updateSelectionUrl({ svgId: payload.svgId, window: payload.window }),
+    updateSelectionUrl,
     weeklySetsWindow,
     muscleRatesMap,
     setHoverTooltip,
