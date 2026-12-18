@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type {
   HevyAccountResponse,
   HevyLoginResponse,
@@ -230,7 +231,29 @@ export const hevyValidateAuthToken = async (accessToken: string): Promise<boolea
   }
 };
 
+// Account lookups are identity/logging enrichment, not sync data. Multiple
+// legs of one sync (client /account, route log, apply-response log) repeat the
+// same call within seconds, so keep a tiny token-scoped TTL cache. Keyed by a
+// hash so raw tokens are never retained as map keys.
+const ACCOUNT_CACHE_TTL_MS = 5 * 60 * 1000;
+const ACCOUNT_CACHE_MAX = 100;
+const accountCache = new Map<string, { at: number; account: HevyAccountResponse }>();
+
+const cacheKeyForToken = (token: string): string =>
+  createHash('sha256').update(token).digest('hex').slice(0, 24);
+
 export const hevyGetAccount = async (accessToken: string): Promise<HevyAccountResponse> => {
+  const now = Date.now();
+  const cacheKey = cacheKeyForToken(accessToken);
+  const cached = accountCache.get(cacheKey);
+  if (cached && now - cached.at < ACCOUNT_CACHE_TTL_MS) {
+    // Refresh LRU position.
+    accountCache.delete(cacheKey);
+    accountCache.set(cacheKey, cached);
+    return { ...cached.account };
+  }
+  if (cached) accountCache.delete(cacheKey);
+
   const res = await fetch(`${HEVY_BASE_URL}/user/account`, {
     method: 'GET',
     headers: buildHeaders(accessToken),
@@ -246,7 +269,13 @@ export const hevyGetAccount = async (accessToken: string): Promise<HevyAccountRe
     throw err;
   }
 
-  return (await res.json()) as HevyAccountResponse;
+  const account = (await res.json()) as HevyAccountResponse;
+  accountCache.set(cacheKey, { at: Date.now(), account });
+  if (accountCache.size > ACCOUNT_CACHE_MAX) {
+    const oldest = accountCache.keys().next();
+    if (!oldest.done) accountCache.delete(oldest.value);
+  }
+  return { ...account };
 };
 
 export const hevyGetWorkoutsPaged = async (
@@ -258,30 +287,40 @@ export const hevyGetWorkoutsPaged = async (
   const maxChunks = Math.ceil(limit / chunkSize);
   const workouts: HevyPagedWorkoutsResponse['workouts'] = [];
 
-  for (let i = 0; i < maxChunks; i += 1) {
-    const chunkOffset = opts.offset + (i * chunkSize);
-    const params = new URLSearchParams({
-      username: opts.username,
-      offset: String(chunkOffset),
-    });
+  if (maxChunks === 0) return { workouts };
 
-    const res = await fetch(`${HEVY_BASE_URL}/user_workouts_paged?${params.toString()}`, {
-      method: 'GET',
-      headers: buildHeaders(accessToken),
-      signal: timeoutSignal(20_000),
-    });
+  // The legacy paged endpoint only returns 5 workouts per call, so a 10-item
+  // page needs two calls. Fetch chunks in parallel (upstream already tolerates
+  // out-of-range offsets — the /sets page fan-out probes beyond the tail too)
+  // and fold them in order with the same short-page/lost-limit stop rules.
+  const chunkResponses = await Promise.all(
+    Array.from({ length: maxChunks }, async (_, i) => {
+      const chunkOffset = opts.offset + (i * chunkSize);
+      const params = new URLSearchParams({
+        username: opts.username,
+        offset: String(chunkOffset),
+      });
 
-    if (!res.ok) {
-      const msg = await parseErrorBody(res);
-      const err = new Error(msg);
-      (err as any).statusCode = res.status;
-      throw err;
-    }
+      const res = await fetch(`${HEVY_BASE_URL}/user_workouts_paged?${params.toString()}`, {
+        method: 'GET',
+        headers: buildHeaders(accessToken),
+        signal: timeoutSignal(20_000),
+      });
 
-    const data = (await res.json()) as HevyPagedWorkoutsResponse;
+      if (!res.ok) {
+        const msg = await parseErrorBody(res);
+        const err = new Error(msg);
+        (err as any).statusCode = res.status;
+        throw err;
+      }
+
+      return (await res.json()) as HevyPagedWorkoutsResponse;
+    }),
+  );
+
+  for (const data of chunkResponses) {
     const chunkWorkouts = data.workouts ?? [];
     workouts.push(...chunkWorkouts);
-
     if (chunkWorkouts.length < chunkSize) break;
     if (workouts.length >= limit) break;
   }

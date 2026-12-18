@@ -91,21 +91,33 @@ export const hevyProValidateApiKey = async (apiKey: string): Promise<boolean> =>
 };
 
 export const hevyProGetAllWorkouts = async (apiKey: string): Promise<{ workouts: HevyProWorkout[]; truncated: boolean }> => {
-  const out: HevyProWorkout[] = [];
-  let page = 1;
-  let pageCount = 1;
   // Safety cap: page_count is server-controlled; never loop unbounded.
   // Truncation is surfaced (not silent) so callers can say so.
   const MAX_PAGES = 500;
-  let truncated = false;
+  const PAGE_SIZE = 10;
+  const PAGE_CONCURRENCY = 4;
 
-  while (page <= pageCount && page <= MAX_PAGES) {
-    const resp = await hevyProGetWorkoutsPage(apiKey, { page, pageSize: 10 });
-    pageCount = Number(resp.page_count ?? 1) || 1;
-    out.push(...(resp.workouts ?? []));
-    page += 1;
+  // Page 1 tells us page_count; remaining pages are independent and can be
+  // fetched in bounded parallel batches while preserving page order.
+  const first = await hevyProGetWorkoutsPage(apiKey, { page: 1, pageSize: PAGE_SIZE });
+  const pageCount = Math.max(1, Number(first.page_count ?? 1) || 1);
+  const lastPage = Math.min(pageCount, MAX_PAGES);
+  const out: HevyProWorkout[] = [...(first.workouts ?? [])];
+
+  let page = 2;
+  while (page <= lastPage) {
+    const pages: number[] = [];
+    while (pages.length < PAGE_CONCURRENCY && page + pages.length <= lastPage) {
+      pages.push(page + pages.length);
+    }
+    const responses = await Promise.all(
+      pages.map((pageNumber) => hevyProGetWorkoutsPage(apiKey, { page: pageNumber, pageSize: PAGE_SIZE })),
+    );
+    for (const resp of responses) {
+      out.push(...(resp.workouts ?? []));
+    }
+    page += pages.length;
   }
-  if (page <= pageCount) truncated = true;
 
-  return { workouts: out, truncated };
+  return { workouts: out, truncated: pageCount > MAX_PAGES };
 };

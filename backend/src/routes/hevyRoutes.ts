@@ -260,7 +260,7 @@ export const createHevyRouter = (opts: {
       const SETS_MAX_PAGES = 500;
       const SETS_PAGE_CONCURRENCY = 4;
 
-      const { workouts, sets, truncated } = await getCachedResponse(cacheKey, async () => {
+      const { workoutCount, sets, truncated } = await getCachedResponse(cacheKey, async () => {
         const allWorkouts = [] as any[];
         let offset = 0;
         let page = 0;
@@ -304,7 +304,7 @@ export const createHevyRouter = (opts: {
         }
 
         const sets = mapHevyWorkoutsToWorkoutSets(allWorkouts);
-        return { workouts: allWorkouts, sets, truncated };
+        return { workoutCount: allWorkouts.length, sets, truncated };
       });
       
       const setsDurationMs = Date.now() - startedAt;
@@ -325,7 +325,7 @@ export const createHevyRouter = (opts: {
         }
       })();
       
-      res.json({ sets, meta: { workouts: workouts.length, truncated }, username, _timing: { setsMs: setsDurationMs } });
+      res.json({ sets, meta: { workouts: workoutCount, truncated }, username, _timing: { setsMs: setsDurationMs } });
     } catch (err) {
       const status = (err as any).statusCode ?? 500;
       const message = (err as Error).message || 'Failed to fetch sets';
