@@ -73,7 +73,7 @@ export const prefetchMuscleData = (
   try {
     // Prefetch weekly sets for muscles mode (30d window is default)
     computationCache.getOrCompute(
-      muscleCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier),
+      muscleCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier, effectiveNow.getTime()),
       data,
       () => computeWeeklySetsDashboardData(data, assetsMap, effectiveNow, '30d', 'muscles', secondarySetMultiplier),
       { ttl: PREFETCH_TTL }
@@ -81,7 +81,7 @@ export const prefetchMuscleData = (
 
     // Prefetch weekly sets for groups mode
     computationCache.getOrCompute(
-      muscleCacheKeys.weeklySets(filterCacheKey, '30d', 'groups', secondarySetMultiplier),
+      muscleCacheKeys.weeklySets(filterCacheKey, '30d', 'groups', secondarySetMultiplier, effectiveNow.getTime()),
       data,
       () => computeWeeklySetsDashboardData(data, assetsMap, effectiveNow, '30d', 'groups', secondarySetMultiplier),
       { ttl: PREFETCH_TTL }
@@ -143,7 +143,7 @@ export const prefetchFlexData = (
   try {
     // Prefetch streak info (canonical key so History→Flex navigation hits)
     computationCache.getOrCompute(
-      flexCacheKeys.streakInfo(filterCacheKey),
+      flexCacheKeys.streakInfo(filterCacheKey, effectiveNow.getTime()),
       data,
       () => calculateStreakInfo(data, effectiveNow),
       { ttl: PREFETCH_TTL }
@@ -151,7 +151,7 @@ export const prefetchFlexData = (
 
     // Prefetch PR insights (canonical key)
     computationCache.getOrCompute(
-      flexCacheKeys.prInsights(filterCacheKey),
+      flexCacheKeys.prInsights(filterCacheKey, effectiveNow.getTime()),
       data,
       () => calculatePRInsights(data, effectiveNow),
       { ttl: PREFETCH_TTL }

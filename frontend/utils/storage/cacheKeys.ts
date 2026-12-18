@@ -27,16 +27,16 @@ export const cacheKeys = {
  * Dashboard-specific computations
  */
 export const dashboardCacheKeys = {
-  weeklySets: (filterKey: string, window: WeeklySetsWindow, grouping: WeeklySetsGrouping, secondaryMultiplier: number = 0.5) =>
-    `weeklySets:${VERSION}:calc2:${filterKey}:${window}:${grouping}:sec:${secondaryMultiplier}`,
+  weeklySets: (filterKey: string, window: WeeklySetsWindow, grouping: WeeklySetsGrouping, secondaryMultiplier: number = 0.5, nowTs: number = 0) =>
+    `weeklySets:${VERSION}:calc2:${filterKey}:${window}:${grouping}:sec:${secondaryMultiplier}:now:${nowTs}`,
   
   muscleSeries: (filterKey: string, mode: 'groups' | 'muscles', secondaryMultiplier: number = 0.5) =>
     `muscleSeries:${VERSION}:${filterKey}:${mode}:sec:${secondaryMultiplier}`,
   
-  muscleTrendInsight: (filterKey: string, grouping: string, period: string, secondaryMultiplier: number = 0.5) =>
-    `muscleTrendInsight:${VERSION}:${filterKey}:${grouping}:${period}:sec:${secondaryMultiplier}`,
+  muscleTrendInsight: (filterKey: string, grouping: string, period: string, secondaryMultiplier: number = 0.5, nowTs: number = 0) =>
+    `muscleTrendInsight:${VERSION}:${filterKey}:${grouping}:${period}:sec:${secondaryMultiplier}:now:${nowTs}`,
   
-  plateauAnalysis: (filterKey: string) => `plateauAnalysis:${VERSION}:${filterKey}`,
+  plateauAnalysis: (filterKey: string, weightUnit: string = 'kg') => `plateauAnalysis:${VERSION}:${filterKey}:${weightUnit}`,
   
   prTrend: (filterKey: string, rangeMode: string, aggregationMode: string) => 
     `prTrend:${VERSION}:${filterKey}:${rangeMode}:${aggregationMode}`,
@@ -59,7 +59,7 @@ export const dashboardCacheKeys = {
   volumeDensity: (filterKey: string, rangeMode: string, weightUnit: string, smartMode: string = 'all', nowTs: number = 0) => 
     `volumeDensity:${VERSION}:${filterKey}:${rangeMode}:${weightUnit}:${smartMode}:${nowTs}`,
   
-  dashboardInsights: (filterKey: string) => `dashboardInsights:${VERSION}:${filterKey}`,
+  dashboardInsights: (filterKey: string, nowTs: number = 0) => `dashboardInsights:${VERSION}:${filterKey}:now:${nowTs}`,
 
   hypertrophyScores: (
     filterKey: string,
@@ -111,9 +111,9 @@ export const muscleCacheKeys = {
  * Flex View computations
  */
 export const flexCacheKeys = {
-  streakInfo: (filterKey: string) => `streakInfo:${VERSION}:${filterKey}`,
+  streakInfo: (filterKey: string, nowTs: number = 0) => `streakInfo:${VERSION}:${filterKey}:now:${nowTs}`,
   
-  prInsights: (filterKey: string) => `prInsights:${VERSION}:${filterKey}`,
+  prInsights: (filterKey: string, nowTs: number = 0) => `prInsights:${VERSION}:${filterKey}:now:${nowTs}`,
   
   flexStats: (filterKey: string) => `flexStats:${VERSION}:${filterKey}`,
   

@@ -1,10 +1,11 @@
 import React, { memo, useEffect, useMemo, useState } from 'react';
-import { format, startOfMonth, endOfMonth, addMonths, subMonths, eachDayOfInterval, getDay } from 'date-fns';
+import { startOfMonth, endOfMonth, addMonths, subMonths, eachDayOfInterval, getDay } from 'date-fns';
 import { ChevronLeft, ChevronRight, Dumbbell, Target } from 'lucide-react';
 import type { DailySummary } from '../../../types';
 import { computationCache } from '../../../utils/storage/computationCache';
 import { useTheme } from '../../theme/ThemeProvider';
 import { formatHumanReadableDate, formatMonthYearContraction } from '../../../utils/date/dateUtils';
+import { toLocalDateKey, toLocalMonthKey } from '../../../utils/date/dateKeys';
 import { Tooltip as HoverTooltip, type TooltipData } from '../../ui/Tooltip';
 import { Sparkline, StreakBadge } from '../../insights/InsightCards';
 import type { SparklinePoint, StreakInfo } from '../../../utils/analysis/insights';
@@ -33,19 +34,20 @@ export const ActivityHeatmap = memo(({
   }, []);
 
   const currentMonthEnd = useMemo(() => endOfMonth(today), [today]);
+  const todayStr = toLocalDateKey(today);
 
   const [viewOffset, setViewOffset] = useState(0);
 
   const heatmapData = useMemo(() => {
     return computationCache.getOrCompute(
-      'heatmapData',
+      `heatmapData:v2:${todayStr}`,
       dailyData,
       () => {
         if (dailyData.length === 0) return [];
 
         const byDayKey = new Map<string, DailySummary>();
         for (const d of dailyData) {
-          byDayKey.set(format(new Date(d.timestamp), 'yyyy-MM-dd'), d);
+          byDayKey.set(toLocalDateKey(new Date(d.timestamp)), d);
         }
 
         const firstDate = new Date(dailyData[0].timestamp);
@@ -55,7 +57,7 @@ export const ActivityHeatmap = memo(({
         const days = eachDayOfInterval({ start: firstDate, end: lastDate });
 
         return days.map((day) => {
-          const key = format(day, 'yyyy-MM-dd');
+          const key = toLocalDateKey(day);
           const activity = byDayKey.get(key);
           const isFuture = day.getTime() > today.getTime();
           const isCurrentMonthFuture = isFuture && day.getTime() <= currentMonthEnd.getTime();
@@ -100,7 +102,7 @@ export const ActivityHeatmap = memo(({
 
     const byKey = new Map<string, any>();
     for (const d of windowedData) {
-      byKey.set(format(d.date, 'yyyy-MM-dd'), d);
+      byKey.set(toLocalDateKey(d.date), d);
     }
 
     const rangeStart = windowedData[0].date as Date;
@@ -123,14 +125,17 @@ export const ActivityHeatmap = memo(({
 
       for (let i = 0; i < days.length; i++) {
         const day = days[i];
-        const existing = byKey.get(format(day, 'yyyy-MM-dd'));
+        const dayKey = toLocalDateKey(day);
+        const existing = byKey.get(dayKey);
         const isFuture = day.getTime() > today.getTime();
         const isCurrentMonthFuture = isFuture && day.getTime() <= currentMonthEnd.getTime();
-        cells[dayOfWeekOffset + i] = existing || { date: day, count: 0, title: null, isFuture, isCurrentMonthFuture };
+        const cell = existing || { date: day, count: 0, title: null, isFuture, isCurrentMonthFuture };
+        if (!cell.dateKey) cell.dateKey = dayKey;
+        cells[dayOfWeekOffset + i] = cell;
       }
 
       blocks.push({
-        key: format(monthStart, 'yyyy-MM'),
+        key: toLocalMonthKey(monthStart),
         label: formatMonthYearContraction(monthStart),
         cells,
       });
@@ -161,8 +166,9 @@ export const ActivityHeatmap = memo(({
     if (!scrollContainerRef.current || didInitialScrollRef.current) return;
     didInitialScrollRef.current = true;
 
-    requestAnimationFrame(() => {
-      setTimeout(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const raf = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
         if (scrollContainerRef.current) {
           scrollContainerRef.current.scrollLeft = Math.max(
             0,
@@ -171,6 +177,10 @@ export const ActivityHeatmap = memo(({
         }
       }, 100);
     });
+    return () => {
+      cancelAnimationFrame(raf);
+      if (timer != null) clearTimeout(timer);
+    };
   }, [heatmapData]);
 
   const { mode } = useTheme();
@@ -178,9 +188,17 @@ export const ActivityHeatmap = memo(({
 
   if (heatmapData.length === 0) return null;
 
-  const todayStr = format(today, 'yyyy-MM-dd');
-  const todayInRange = windowedData.length > 0 && windowedData.some(d => format(d.date, 'yyyy-MM-dd') === todayStr);
-  const maxVolume = Math.max(...windowedData.map(d => d.totalVolume), 1);
+  const todayInRange = useMemo(
+    () => windowedData.length > 0 && windowedData.some((d) => toLocalDateKey(d.date) === todayStr),
+    [windowedData, todayStr],
+  );
+  const maxVolume = useMemo(() => {
+    let max = 1;
+    for (const d of windowedData) {
+      if (d.totalVolume > max) max = d.totalVolume;
+    }
+    return max;
+  }, [windowedData]);
 
   const getHSLForIntensity = (intensity: number) => {
     const lightness = isLight
@@ -318,12 +336,13 @@ export const ActivityHeatmap = memo(({
                       const dayNum = day.date.getDate();
                       const isFuture = day.isFuture;
                       const isCurrentMonthFuture = day.isCurrentMonthFuture;
-                      const isToday = format(day.date, 'yyyy-MM-dd') === todayStr;
+                      const dayKey = day.dateKey ?? toLocalDateKey(day.date);
+                      const isToday = dayKey === todayStr;
                       const { bgClass, style } = getColor(day.totalVolume, isFuture, isCurrentMonthFuture);
                       const textColor = getDayTextColor(day.totalVolume, isFuture, isCurrentMonthFuture);
                       return (
                         <div
-                          key={day.date.toISOString()}
+                          key={dayKey}
                           className={`w-[18px] h-[18px] rounded-full flex items-center justify-center text-[8px] sm:text-[10px] font-medium ${bgClass} ${textColor} transition-colors duration-200 hover:ring-1 hover:ring-white/20 ${day.totalVolume > 0 && !isFuture ? 'cursor-pointer' : 'cursor-default'} ${isToday ? 'ring-2 ring-blue-400/70' : ''}`}
                           style={style}
                           onClick={() => day.count > 0 && !isFuture && onDayClick?.(day.date)}

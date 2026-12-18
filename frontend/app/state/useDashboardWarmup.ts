@@ -88,7 +88,7 @@ export function useDashboardWarmup({
 
       // 2. Overview / PRs / volume rollups (the single heaviest key).
       computationCache.getOrCompute(
-        dashboardCacheKeys.dashboardInsights(filterCacheKey),
+        dashboardCacheKeys.dashboardInsights(filterCacheKey, now.getTime()),
         filteredData,
         () => calculateDashboardInsights(filteredData, dailyData, now),
         { ttl: TTL },
@@ -98,7 +98,7 @@ export function useDashboardWarmup({
 
       // 3. Plateaus.
       computationCache.getOrCompute(
-        dashboardCacheKeys.plateauAnalysis(filterCacheKey),
+        dashboardCacheKeys.plateauAnalysis(filterCacheKey, weightUnit),
         filteredData,
         () => detectPlateaus(filteredData, stats, weightUnit, 'reactive'),
         { ttl: TTL },
@@ -114,7 +114,7 @@ export function useDashboardWarmup({
       // 5. Weekly-sets heatmap. Both dashboard windows share the 30d/muscles
       // key at boot defaults, so one entry covers them.
       computationCache.getOrCompute(
-        dashboardCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier),
+        dashboardCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier, now.getTime()),
         filteredData,
         () =>
           computeWeeklySetsDashboardData(filteredData, assetsMap, now, '30d', 'muscles', secondarySetMultiplier),

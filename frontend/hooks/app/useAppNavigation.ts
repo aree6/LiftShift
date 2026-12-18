@@ -169,13 +169,14 @@ export function useAppNavigation(): UseAppNavigationReturn {
     });
   }, [location.pathname, location.search, navigateToTab]);
 
-  // Track tab views
+  // Track tab views only when the active tab actually changes; query-only
+  // navigation (deep link cleanup, exercise param) used to re-fire this.
   useEffect(() => {
     trackEvent('tab_view', {
       tab: activeTab,
       path: `${window.location.pathname || '/'}${window.location.search || ''}`,
     });
-  }, [activeTab, location.pathname, location.search]);
+  }, [activeTab]);
 
   const handleExerciseClick = useCallback((exerciseName: string) => {
     trackEvent('exercise_open', { source: 'muscle_analysis' });

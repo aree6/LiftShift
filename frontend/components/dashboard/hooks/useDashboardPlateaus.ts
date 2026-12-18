@@ -17,7 +17,7 @@ export const useDashboardPlateaus = (args: {
   const { fullData, exerciseStats, weightUnit, effectiveNow, filterCacheKey } = args;
 
   const plateauAnalysis = useMemo(() => {
-    const cacheKey = dashboardCacheKeys.plateauAnalysis(filterCacheKey);
+    const cacheKey = dashboardCacheKeys.plateauAnalysis(filterCacheKey, weightUnit);
     return computationCache.getOrCompute(
       cacheKey,
       fullData,
