@@ -1,8 +1,8 @@
-import { format, startOfDay } from 'date-fns';
 import type { WorkoutSet } from '../../../types';
 import type { ExerciseAsset } from '../../data/exerciseAssets';
 import { roundTo } from '../../format/formatters';
 import { formatDayContraction } from '../../date/dateUtils';
+import { toLocalDateKey } from '../../date/dateKeys';
 import { getMuscleContributionsFromAsset } from './muscleContributions';
 import { isWarmupSet, getWeeklyVolumeSetWeight } from '../../analysis/classification';
 import { createExerciseNameResolver, type ExerciseNameResolver } from '../../exercise/exerciseNameResolver';
@@ -90,14 +90,14 @@ export function buildSimpleDailyTimeSeries(
     const factor = getWeeklyVolumeSetWeight(set);
     if (factor <= 0) continue;
 
-    const dayStart = startOfDay(set.parsedDate);
-    const dateKey = format(dayStart, 'yyyy-MM-dd');
-    const timestamp = dayStart.getTime();
+    const pd = set.parsedDate;
+    const dateKey = toLocalDateKey(pd);
 
     let bucket = grouped.get(dateKey);
     if (!bucket) {
+      const dayStart = new Date(pd.getFullYear(), pd.getMonth(), pd.getDate());
       const label = formatDayContraction(dayStart);
-      bucket = { timestamp, label, volumes: new Map() };
+      bucket = { timestamp: dayStart.getTime(), label, volumes: new Map() };
       grouped.set(dateKey, bucket);
     }
 

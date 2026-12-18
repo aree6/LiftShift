@@ -33,13 +33,13 @@ const FULL_BODY_GROUPS: readonly NormalizedMuscleGroup[] = [
  * @param useGroups - If true, normalizes muscles to major groups (Chest, Back, etc.)
  * @returns Array of muscle contributions (deduplicated by muscle group)
  */
-export const getMuscleContributionsFromAsset = (
-  asset: ExerciseAsset | undefined | null,
+const contributionCache = new WeakMap<ExerciseAsset, Map<string, MuscleContribution[]>>();
+
+const computeMuscleContributionsFromAsset = (
+  asset: ExerciseAsset,
   useGroups: boolean,
-  options?: MuscleContributionOptions
+  secondarySetMultiplier: number
 ): MuscleContribution[] => {
-  if (!asset) return [];
-  const secondarySetMultiplier = options?.secondarySetMultiplier ?? 0.5;
   
   const contributions: MuscleContribution[] = [];
   let primaryRaw = String(asset.primary_muscle ?? '').trim();
@@ -115,6 +115,29 @@ export const getMuscleContributionsFromAsset = (
   }
 
   return contributions;
+};
+
+export const getMuscleContributionsFromAsset = (
+  asset: ExerciseAsset | undefined | null,
+  useGroups: boolean,
+  options?: MuscleContributionOptions
+): MuscleContribution[] => {
+  if (!asset) return [];
+  const secondarySetMultiplier = options?.secondarySetMultiplier ?? 0.5;
+
+  let assetCache = contributionCache.get(asset);
+  if (!assetCache) {
+    assetCache = new Map();
+    contributionCache.set(asset, assetCache);
+  }
+  const cacheKey = `${useGroups ? 'g' : 'm'}:${secondarySetMultiplier}`;
+  const cached = assetCache.get(cacheKey);
+  if (cached) return cached;
+
+  const computed = computeMuscleContributionsFromAsset(asset, useGroups, secondarySetMultiplier);
+  if (assetCache.size >= 16) assetCache.clear();
+  assetCache.set(cacheKey, computed);
+  return computed;
 };
 
 /**

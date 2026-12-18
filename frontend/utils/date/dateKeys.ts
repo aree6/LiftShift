@@ -1,4 +1,3 @@
-import { format, startOfDay, startOfWeek, startOfMonth, startOfYear } from 'date-fns';
 import type { WorkoutSet } from '../../types';
 import type { TimePeriod } from './dateWindows';
 import {
@@ -14,52 +13,61 @@ export interface DateKeyResult {
   label: string;
 }
 
-const DATE_KEY_CONFIGS: Record<TimePeriod, {
-  getStart: (d: Date) => Date;
-  keyFormat: string;
-  labelFormat: string;
-  weekStartsOn?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
-}> = {
-  daily: {
-    getStart: startOfDay,
-    keyFormat: 'yyyy-MM-dd',
-    labelFormat: 'MMM d',
-  },
-  weekly: {
-    getStart: (d: Date) => startOfWeek(d, { weekStartsOn: 1 }),
-    keyFormat: 'yyyy-MM-dd',
-    labelFormat: 'MMM d',
-    weekStartsOn: 1,
-  },
-  monthly: {
-    getStart: startOfMonth,
-    keyFormat: 'yyyy-MM',
-    labelFormat: 'MMM yyyy',
-  },
-  yearly: {
-    getStart: startOfYear,
-    keyFormat: 'yyyy',
-    labelFormat: 'yyyy',
-  },
+const pad2 = (value: number): string => (value < 10 ? `0${value}` : String(value));
+
+/** Local-time yyyy-MM-dd key without date-fns format() overhead. */
+export const toLocalDateKey = (date: Date): string =>
+  `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+
+/** Local-time yyyy-MM key. */
+export const toLocalMonthKey = (date: Date): string =>
+  `${date.getFullYear()}-${pad2(date.getMonth() + 1)}`;
+
+/** Local-time yyyy key. */
+export const toLocalYearKey = (date: Date): string => String(date.getFullYear()).padStart(4, '0');
+
+export const getLocalDayStart = (date: Date): Date =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate());
+
+/** Monday-based local week start, matching date-fns startOfWeek({ weekStartsOn: 1 }). */
+export const getLocalWeekStart = (date: Date): Date => {
+  const daysSinceMonday = (date.getDay() + 6) % 7;
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - daysSinceMonday);
 };
 
-export const getDateKey = (date: Date, period: TimePeriod): DateKeyResult => {
-  const config = DATE_KEY_CONFIGS[period];
-  const start = config.getStart(date);
+export const getLocalMonthStart = (date: Date): Date =>
+  new Date(date.getFullYear(), date.getMonth(), 1);
 
-  const labelFormatted =
-    period === 'daily'
-      ? formatDayContraction(start)
-      : period === 'weekly'
-        ? formatWeekContraction(start)
-        : period === 'monthly'
-          ? formatMonthYearContraction(start)
-          : formatYearContraction(start);
+export const getLocalYearStart = (date: Date): Date =>
+  new Date(date.getFullYear(), 0, 1);
+
+export const getDateKey = (date: Date, period: TimePeriod): DateKeyResult => {
+  let start: Date;
+  let key: string;
+  let label: string;
+
+  if (period === 'daily') {
+    start = getLocalDayStart(date);
+    key = toLocalDateKey(start);
+    label = formatDayContraction(start);
+  } else if (period === 'weekly') {
+    start = getLocalWeekStart(date);
+    key = `wk-${toLocalDateKey(start)}`;
+    label = formatWeekContraction(start);
+  } else if (period === 'monthly') {
+    start = getLocalMonthStart(date);
+    key = toLocalMonthKey(start);
+    label = formatMonthYearContraction(start);
+  } else {
+    start = getLocalYearStart(date);
+    key = toLocalYearKey(start);
+    label = formatYearContraction(start);
+  }
 
   return {
-    key: period === 'weekly' ? `wk-${format(start, config.keyFormat)}` : format(start, config.keyFormat),
+    key,
     timestamp: start.getTime(),
-    label: labelFormatted,
+    label,
   };
 };
 

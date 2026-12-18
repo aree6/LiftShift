@@ -6,8 +6,10 @@ export type { SetTypeConfig, SetTypeId } from '../setCommentary/setTypeConfig';
 /**
  * Get the normalized set type ID from a raw set_type value.
  */
-export const getSetTypeId = (set: Pick<WorkoutSet, 'set_type'>): SetTypeId => {
-  const t = String(set.set_type ?? '').trim().toLowerCase();
+const setTypeIdCache = new Map<string, SetTypeId>();
+
+const classifySetTypeId = (raw: string): SetTypeId => {
+  const t = raw.trim().toLowerCase();
   if (!t || t === 'normal' || t === 'working' || t === 'work' || t === 'regular' || t === 'standard') return 'normal';
   if (t === 'warmup' || t === 'w' || t.includes('warm')) return 'warmup';
   if (t === 'left' || t === 'l') return 'left';
@@ -26,6 +28,16 @@ export const getSetTypeId = (set: Pick<WorkoutSet, 'set_type'>): SetTypeId => {
   if (t === 'negative' || t === 'negatives' || t === 'eccentric' || t === 'n') return 'negative';
   if (t === 'partial' || t === 'p' || t.includes('partial')) return 'partial';
   return 'normal';
+};
+
+export const getSetTypeId = (set: Pick<WorkoutSet, 'set_type'>): SetTypeId => {
+  const raw = String(set.set_type ?? '');
+  const cached = setTypeIdCache.get(raw);
+  if (cached !== undefined) return cached;
+  const result = classifySetTypeId(raw);
+  if (setTypeIdCache.size >= 256) setTypeIdCache.clear();
+  setTypeIdCache.set(raw, result);
+  return result;
 };
 
 /**

@@ -1,6 +1,7 @@
-import { format, startOfWeek, subWeeks } from 'date-fns';
+import { subWeeks } from 'date-fns';
 import { DailySummary, WorkoutSet } from '../../../types';
 import { formatDayContraction, formatWeekContraction, getSessionKey } from '../../date/dateUtils';
+import { getLocalWeekStart, toLocalDateKey } from '../../date/dateKeys';
 import { getWeeklyVolumeSetWeight } from '../classification/setClassification';
 
 export interface SparklinePoint {
@@ -46,13 +47,13 @@ export const buildWeeklySparklineBundle = (
   weeklyVolumeSparkline: SparklinePoint[];
   muscleAvgSparkline: SparklinePoint[];
 } => {
-  const baseWeekStart = startOfWeek(now, { weekStartsOn: 1 });
+  const baseWeekStart = getLocalWeekStart(now);
   const weekStarts: Date[] = [];
   const weekKeyToIndex = new Map<string, number>();
 
   for (let i = weeks - 1; i >= 0; i--) {
     const weekStart = subWeeks(baseWeekStart, i);
-    const key = format(weekStart, 'yyyy-MM-dd');
+    const key = toLocalDateKey(weekStart);
     weekKeyToIndex.set(key, weekStarts.length);
     weekStarts.push(weekStart);
   }
@@ -67,7 +68,7 @@ export const buildWeeklySparklineBundle = (
     const d = s.parsedDate;
     if (!d) continue;
 
-    const weekKey = format(startOfWeek(d, { weekStartsOn: 1 }), 'yyyy-MM-dd');
+    const weekKey = toLocalDateKey(getLocalWeekStart(d));
     const idx = weekKeyToIndex.get(weekKey);
     if (idx == null) continue;
 
