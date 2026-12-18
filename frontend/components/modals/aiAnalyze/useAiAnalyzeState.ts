@@ -35,6 +35,16 @@ export const useAiAnalyzeState = ({
 
   const lastGeneratedRef = useRef<{ months: TimeframeMonths; promptTemplate: string | null; rawOnly: boolean } | null>(null);
   const resetTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const reCopyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearReCopyTimeout = useCallback(() => {
+    if (reCopyTimeoutRef.current) {
+      clearTimeout(reCopyTimeoutRef.current);
+      reCopyTimeoutRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearReCopyTimeout, [clearReCopyTimeout]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -42,7 +52,8 @@ export const useAiAnalyzeState = ({
     setIsGenerating(false);
     setReCopyCopied(false);
     lastGeneratedRef.current = null;
-  }, [isOpen]);
+    clearReCopyTimeout();
+  }, [isOpen, clearReCopyTimeout]);
 
   const visibleModules = useMemo(() => {
     if (activeCategory === 'all') return ANALYSIS_MODULES;
@@ -59,12 +70,13 @@ export const useAiAnalyzeState = ({
     setIsGenerating(false);
     setReCopyCopied(false);
     lastGeneratedRef.current = null;
+    clearReCopyTimeout();
 
     if (resetTimeoutRef.current) {
       clearTimeout(resetTimeoutRef.current);
       resetTimeoutRef.current = null;
     }
-  }, []);
+  }, [clearReCopyTimeout]);
 
   useEffect(() => {
     if (isReady) {
@@ -164,7 +176,11 @@ export const useAiAnalyzeState = ({
         );
       }
       setReCopyCopied(true);
-      window.setTimeout(() => setReCopyCopied(false), 2000);
+      clearReCopyTimeout();
+      reCopyTimeoutRef.current = setTimeout(() => {
+        reCopyTimeoutRef.current = null;
+        setReCopyCopied(false);
+      }, 2000);
     } catch (e) {
       console.error('Re-copy failed', e);
     }
@@ -173,7 +189,7 @@ export const useAiAnalyzeState = ({
       clearTimeout(resetTimeoutRef.current);
       resetTimeoutRef.current = null;
     }
-  }, [dailyData, effectiveNow, exerciseStats, fullData, isGenerating]);
+  }, [clearReCopyTimeout, dailyData, effectiveNow, exerciseStats, fullData, isGenerating]);
 
   const handleOpenGemini = useCallback(() => {
     const instruction = 'Paste the clipboard contents.';

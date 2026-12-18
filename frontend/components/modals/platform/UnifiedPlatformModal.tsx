@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, ArrowRight, Key, LogIn, MinusCircle, Upload } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Key, LogIn, MinusCircle, RefreshCw, Upload } from 'lucide-react';
 import type { BodyMapGender } from '../../bodyMap/BodyMap';
 import type { WeightUnit } from '../../../utils/storage/localStorage';
 import { savePreferencesConfirmed } from '../../../utils/storage/localStorage';
@@ -119,6 +119,20 @@ export function UnifiedPlatformModal({
     useState<PlatformMethod>(defaultMethod);
   const [showHelp, setShowHelp] = useState(false);
   const [showExportHelp, setShowExportHelp] = useState(false);
+
+  // If the platform prop changes while this instance stays mounted, reset
+  // local UI state to the new platform's defaults. Otherwise a method valid
+  // for the previous platform (e.g. 'credentials' on Lyfta) would render a
+  // blank body with no matching content branch. Adjusting state during
+  // render re-renders before commit, so no blank flash is painted.
+  const [prevPlatform, setPrevPlatform] = useState<Platform>(platform);
+  if (platform !== prevPlatform) {
+    setPrevPlatform(platform);
+    setActiveMethod(defaultMethod);
+    setPhase(preferencesConfirmed ? 'content' : 'preferences');
+    setShowHelp(false);
+    setShowExportHelp(false);
+  }
   const [localGender, setLocalGender] = useState<BodyMapGender>(
     bodyMapGender || 'male',
   );
@@ -284,17 +298,30 @@ export function UnifiedPlatformModal({
                 {subtitle}
               </p>
 
-              {hasSavedSession && onClearCache ? (
-                <div className="mb-4 flex items-center justify-center">
-                  <button
-                    type="button"
-                    onClick={onClearCache}
-                    disabled={isAnalyzing}
-                    className={`${UNIFORM_HEADER_BUTTON_CLASS} h-8 text-xs font-semibold gap-1.5`}
-                  >
-                    <MinusCircle className="w-3.5 h-3.5" />
-                    <span>Unload Data</span>
-                  </button>
+              {hasSavedSession && (onSyncSaved || onClearCache) ? (
+                <div className="mb-4 flex flex-wrap items-center justify-center gap-2">
+                  {onSyncSaved ? (
+                    <button
+                      type="button"
+                      onClick={onSyncSaved}
+                      disabled={isAnalyzing}
+                      className={`${UNIFORM_HEADER_BUTTON_CLASS} h-8 text-xs font-semibold gap-1.5`}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Sync saved session</span>
+                    </button>
+                  ) : null}
+                  {onClearCache ? (
+                    <button
+                      type="button"
+                      onClick={onClearCache}
+                      disabled={isAnalyzing}
+                      className={`${UNIFORM_HEADER_BUTTON_CLASS} h-8 text-xs font-semibold gap-1.5`}
+                    >
+                      <MinusCircle className="w-3.5 h-3.5" />
+                      <span>Unload Data</span>
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
 
