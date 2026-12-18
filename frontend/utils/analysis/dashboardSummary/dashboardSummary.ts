@@ -77,13 +77,27 @@ const getStartOfRollingWindow = (now: Date, days: number): Date => {
   return start;
 };
 
+const recentWorkingSetsCache = new WeakMap<WorkoutSet[], Map<string, WorkoutSet[]>>();
+
 const getRecentWorkingSets = (data: WorkoutSet[], now: Date, days: number): WorkoutSet[] => {
+  const cacheKey = `${days}:${now.getTime()}`;
+  let byData = recentWorkingSetsCache.get(data);
+  const cached = byData?.get(cacheKey);
+  if (cached) return cached;
+  if (!byData) {
+    byData = new Map();
+    recentWorkingSetsCache.set(data, byData);
+  }
+
   const start = getStartOfRollingWindow(now, days);
-  return data.filter((set) => {
+  const result = data.filter((set) => {
     if (!set.parsedDate) return false;
     if (set.parsedDate < start || set.parsedDate > now) return false;
     return !isWarmupSet(set);
   });
+  if (byData.size >= 16) byData.clear();
+  byData.set(cacheKey, result);
+  return result;
 };
 
 const sentenceCaseName = (exerciseName: string): string => ' ' + stripExerciseSourceLabel(exerciseName);

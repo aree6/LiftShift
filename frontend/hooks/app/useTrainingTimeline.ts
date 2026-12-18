@@ -139,5 +139,6 @@ export const useTrainingTimeline = (
     const checkpointAchievedAtMonths = computeActualCheckpointAchievedMonths(data, earliestDate);
 
     return computeTimelineProgress(totalSets, monthsTraining, paceForEta, checkpointAchievedAtMonths);
-  }, [data, effectiveNow]);
+  // effectiveNow is accepted for API stability but not used by the calculation.
+  }, [data]);
 };

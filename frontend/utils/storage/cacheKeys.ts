@@ -56,8 +56,8 @@ export const dashboardCacheKeys = {
   topExercisesOverTime: (filterKey: string, rangeMode: string, aggregationMode: string, namesKey: string) => 
     `topExercisesOverTime:${VERSION}:${filterKey}:${rangeMode}:${aggregationMode}:${namesKey}`,
   
-  volumeDensity: (filterKey: string, rangeMode: string, weightUnit: string) => 
-    `volumeDensity:${VERSION}:${filterKey}:${rangeMode}:${weightUnit}`,
+  volumeDensity: (filterKey: string, rangeMode: string, weightUnit: string, smartMode: string = 'all', nowTs: number = 0) => 
+    `volumeDensity:${VERSION}:${filterKey}:${rangeMode}:${weightUnit}:${smartMode}:${nowTs}`,
   
   dashboardInsights: (filterKey: string) => `dashboardInsights:${VERSION}:${filterKey}`,
 
