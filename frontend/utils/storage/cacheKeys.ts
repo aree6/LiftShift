@@ -60,6 +60,14 @@ export const dashboardCacheKeys = {
     `volumeDensity:${VERSION}:${filterKey}:${rangeMode}:${weightUnit}`,
   
   dashboardInsights: (filterKey: string) => `dashboardInsights:${VERSION}:${filterKey}`,
+
+  hypertrophyScores: (
+    filterKey: string,
+    period: '7d' | '30d',
+    nowTs: number,
+    trainingLevel: string,
+    secondaryMultiplier: number = 0.5
+  ) => `hypertrophyScores:${VERSION}:${filterKey}:${period}:${nowTs}:${trainingLevel}:sec:${secondaryMultiplier}`,
   
   windowedWorkoutSets: (filterKey: string, rangeMode: string) =>
     `windowedWorkoutSets:${VERSION}:${filterKey}:${rangeMode}`,
