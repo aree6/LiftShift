@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { subDays } from 'date-fns';
 import type { ExerciseStats, WorkoutSet } from '../../../types';
-import type { WeightUnit } from '../../../utils/storage/localStorage';
+import type { ExerciseTrendMode, WeightUnit } from '../../../utils/storage/localStorage';
 import { computationCache } from '../../../utils/storage/computationCache';
 import { detectPlateaus } from '../../../utils/analysis/insights';
 import { MIN_SESSIONS_FOR_TREND, summarizeExerciseHistory } from '../../../utils/analysis/exerciseTrend';
@@ -13,18 +13,19 @@ export const useDashboardPlateaus = (args: {
   weightUnit: WeightUnit;
   effectiveNow: Date;
   filterCacheKey: string;
+  trendMode?: ExerciseTrendMode;
 }) => {
-  const { fullData, exerciseStats, weightUnit, effectiveNow, filterCacheKey } = args;
+  const { fullData, exerciseStats, weightUnit, effectiveNow, filterCacheKey, trendMode = 'reactive' } = args;
 
   const plateauAnalysis = useMemo(() => {
-    const cacheKey = dashboardCacheKeys.plateauAnalysis(filterCacheKey, weightUnit);
+    const cacheKey = dashboardCacheKeys.plateauAnalysis(filterCacheKey, weightUnit, trendMode);
     return computationCache.getOrCompute(
       cacheKey,
       fullData,
-      () => detectPlateaus(fullData, exerciseStats, weightUnit, 'reactive'),
+      () => detectPlateaus(fullData, exerciseStats, weightUnit, trendMode),
       { ttl: 10 * 60 * 1000 }
     );
-  }, [fullData, exerciseStats, weightUnit, filterCacheKey]);
+  }, [fullData, exerciseStats, weightUnit, filterCacheKey, trendMode]);
 
   const exerciseStatsMap = useMemo(() => {
     const m = new Map<string, ExerciseStats>();

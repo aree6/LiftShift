@@ -526,6 +526,7 @@ const App: React.FC = () => {
     effectiveNow: filteredEffectiveNow,
     weightUnit,
     secondarySetMultiplier,
+    exerciseTrendMode,
     // Filter changes come from the globally-shared header controls; don't
     // spend background compute warming the Dashboard while another tab is
     // actively being used (it warms on return instead).
