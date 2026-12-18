@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { differenceInMonths, differenceInCalendarWeeks, subWeeks } from 'date-fns';
 import type { WorkoutSet } from '../../types';
+import { getLocalDayStart, toLocalDateKey } from '../../utils/date/dateKeys';
 import { isWarmupSet } from '../../utils/analysis/classification';
 import { isUnilateralSet } from '../../utils/analysis/classification/setClassification';
 import {
@@ -34,12 +35,12 @@ function computeActualCheckpointAchievedMonths(
   const dateMap = new Map<string, { date: Date; sets: number }>();
   for (const s of data) {
     if (!s.parsedDate || isWarmupSet(s)) continue;
-    const key = s.parsedDate.toISOString().split('T')[0];
+    const key = toLocalDateKey(s.parsedDate);
     const existing = dateMap.get(key);
     if (existing) {
       existing.sets += isUnilateralSet(s) ? 0.5 : 1;
     } else {
-      dateMap.set(key, { date: s.parsedDate, sets: isUnilateralSet(s) ? 0.5 : 1 });
+      dateMap.set(key, { date: getLocalDayStart(s.parsedDate), sets: isUnilateralSet(s) ? 0.5 : 1 });
     }
   }
 

@@ -23,15 +23,14 @@ export const useAppDerivedData = ({ parsedData, filteredData, filterCacheKey }: 
     return new Date(); // Actual current date
   }, [filteredData, parsedData, filterCacheKey]);
 
-  // Calendar uses actual current date (or latest data date if no data)
-  const calendarEffectiveNow = useMemo(() => {
+  // One scan of parsedData feeds both calendar "now" and data-age staleness.
+  const { calendarEffectiveNow, dataAgeInfo } = useMemo(() => {
     const dataBasedNow = getEffectiveNowFromWorkoutData(parsedData, new Date(0));
-    return dataBasedNow.getTime() > 0 ? dataBasedNow : new Date();
-  }, [parsedData]);
-
-  const dataAgeInfo = useMemo(() => {
-    const dataBasedNow = getEffectiveNowFromWorkoutData(parsedData, new Date(0));
-    return getDataAgeInfo(dataBasedNow);
+    const calendarNow = dataBasedNow.getTime() > 0 ? dataBasedNow : new Date();
+    return {
+      calendarEffectiveNow: calendarNow,
+      dataAgeInfo: getDataAgeInfo(dataBasedNow),
+    };
   }, [parsedData]);
 
   const dailySummaries = useMemo(() => {
