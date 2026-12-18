@@ -194,7 +194,15 @@ export const initAnalytics = (): void => {
         text.includes('ResizeObserver loop completed') ||
         text.includes('Failed to connect to MetaMask') ||
         text.includes('adoptedStyleSheets') ||
-        text === 'Script error.'
+        text === 'Script error.' ||
+        // Transient asset/CDN fetch failures from the dotlottie loading
+        // animation are already handled by the player (blank/retry on next
+        // mount) and should not create Error Tracking issues.
+        text.includes('Failed to load animation data from URL:') ||
+        text.includes('Primary WASM URL failed:') ||
+        text.includes('Backup WASM URL failed:') ||
+        text.includes('WASM loading failed from all sources.') ||
+        text.includes('[dotlottie-web] Initialization failed:')
       );
     };
 
