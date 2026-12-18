@@ -4,7 +4,9 @@ import type { ExerciseSessionEntry } from '../exerciseTrend/exerciseTrendCore';
 import { calculateDirectionalStrengthScore } from '../../exercise/loadProgression';
 import { getWeeklyVolumeSetWeight } from '../classification/setClassification';
 
-export const summarizeExerciseHistory = (
+const summaryCache = new WeakMap<ExerciseHistoryEntry[], Map<string, ExerciseSessionEntry[]>>();
+
+const computeExerciseHistorySummary = (
   history: ExerciseHistoryEntry[],
   options?: { separateSides?: boolean; exerciseName?: string }
 ): ExerciseSessionEntry[] => {
@@ -82,4 +84,22 @@ export const summarizeExerciseHistory = (
   }
 
   return Array.from(bySession.values()).sort((a, b) => b.date.getTime() - a.date.getTime());
+};
+
+export const summarizeExerciseHistory = (
+  history: ExerciseHistoryEntry[],
+  options?: { separateSides?: boolean; exerciseName?: string }
+): ExerciseSessionEntry[] => {
+  let historyCache = summaryCache.get(history);
+  if (!historyCache) {
+    historyCache = new Map();
+    summaryCache.set(history, historyCache);
+  }
+  const key = `${options?.separateSides ? '1' : '0'}|${options?.exerciseName ?? ''}`;
+  const cached = historyCache.get(key);
+  if (cached) return cached;
+  const computed = computeExerciseHistorySummary(history, options);
+  if (historyCache.size >= 8) historyCache.clear();
+  historyCache.set(key, computed);
+  return computed;
 };
