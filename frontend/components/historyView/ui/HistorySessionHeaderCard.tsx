@@ -359,7 +359,7 @@ export const HistorySessionHeaderCard: React.FC<
           data-no-toggle
           className="hidden sm:flex relative z-10 flex-shrink-0 items-center justify-center pl-1 sm:pl-4 py-1 sm:py-2 border-l border-slate-800/50 self-stretch overflow-hidden"
         >
-          <div className="h-28 md:h-36 w-36 md:w-48 flex items-center justify-center overflow-hidden">
+          <div className="h-36 sm:h-44 md:h-56 w-44 sm:w-52 md:w-64 flex items-center justify-center overflow-hidden">
             <HistorySessionBodyMap
               muscleVolumes={sessionMuscleVolumes}
               muscleMaxVolume={sessionMuscleMaxVolume}
