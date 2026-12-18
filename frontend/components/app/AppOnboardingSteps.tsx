@@ -1,4 +1,6 @@
 import React from 'react';
+import { AnimatePresence } from 'motion/react';
+import { ModalSkeleton } from '../modals/ui/ModalSkeleton';
 import type { BodyMapGender } from '../bodyMap/BodyMap';
 import type { WeightUnit } from '../../utils/storage/localStorage';
 import type { OnboardingFlow } from '../../app/onboarding/types';
@@ -17,29 +19,20 @@ import {
   getLyftaApiKey,
 } from '../../utils/storage/hevyCredentialsStorage';
 import { clearHistoryTruncation } from '../../app/state/historyTruncation';
-
 // Heavy modal flows are split out so the landing view doesn't download all
 // three onboarding screens (and body-map artwork) before the user picks one.
-const OnboardingDemoStep = React.lazy(() =>
-  import('./OnboardingDemoStep').then((m) => ({ default: m.OnboardingDemoStep })),
-);
-const AddSourcePickerModal = React.lazy(() =>
-  import('./AddSourcePickerModal').then((m) => ({ default: m.AddSourcePickerModal })),
-);
-const UnifiedPlatformModal = React.lazy(() =>
-  import('../modals/platform/UnifiedPlatformModal').then((m) => ({ default: m.UnifiedPlatformModal })),
-);
+import {
+  OnboardingDemoStep,
+  AddSourcePickerModal,
+  UnifiedPlatformModal,
+  preloadOnboardingModalComponents,
+} from '../modals/preloadableModals';
 
-const OnboardingStepFallback: React.FC = () => (
-  <div className="fixed inset-0 z-40 grid place-items-center bg-slate-950/80" aria-busy="true">
-    <span className="h-8 w-8 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin" />
-  </div>
-);
 
 type Platform = 'hevy' | 'strong' | 'lyfta' | 'other' | 'motra';
 
 interface AppOnboardingStepsProps {
-  onboarding: OnboardingFlow;
+  onboarding: OnboardingFlow | null;
   dataSource: Platform | null;
   hasDashboardData: boolean;
   bodyMapGender: BodyMapGender;
@@ -93,7 +86,7 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
   onLyfatSyncSaved,
 }) => {
   const closeForUpdate =
-    onboarding.intent === 'update'
+    onboarding?.intent === 'update'
       ? () => {
           clearCSVData();
           clearHistoryTruncation();
@@ -106,7 +99,7 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
     onSetHevyLoginError(null);
     onSetLyfatLoginError(null);
     onSetOnboarding({
-      intent: onboarding.intent,
+      intent: onboarding?.intent ?? 'initial',
       step: 'unified_modal',
       platform: source,
     });
@@ -117,7 +110,7 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
     onSetHevyLoginError(null);
     onSetLyfatLoginError(null);
     onSetOnboarding({
-      intent: onboarding.intent,
+      intent: onboarding?.intent ?? 'initial',
       step: 'unified_modal',
       platform: source,
     });
@@ -127,25 +120,23 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
     () => getPreferencesConfirmed(),
   );
 
+
+
   // Warm the onboarding step chunks during idle once the landing view is
   // interactive, so the first platform/demo click opens without a network wait.
   React.useEffect(() => {
-    if (onboarding.step !== 'platform') return;
+    if (onboarding?.step !== 'platform') return;
     let cancelled = false;
     let idleId: number | ReturnType<typeof setTimeout> | null = null;
     const prefetch = () => {
       if (cancelled) return;
-      void Promise.allSettled([
-        import('./OnboardingDemoStep'),
-        import('./AddSourcePickerModal'),
-        import('../modals/platform/UnifiedPlatformModal'),
-      ]);
+      void preloadOnboardingModalComponents();
     };
     const w = window as any;
     if (typeof w.requestIdleCallback === 'function') {
-      idleId = w.requestIdleCallback(prefetch, { timeout: 2500 });
+      idleId = w.requestIdleCallback(prefetch, { timeout: 300 });
     } else {
-      idleId = window.setTimeout(prefetch, 1500);
+      idleId = window.setTimeout(prefetch, 200);
     }
     return () => {
       cancelled = true;
@@ -153,11 +144,14 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
       if (typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(idleId);
       else clearTimeout(idleId as ReturnType<typeof setTimeout>);
     };
-  }, [onboarding.step]);
+  }, [onboarding?.step]);
 
-  if (onboarding.step === 'platform') {
-    return (
+  let stepContent: React.ReactNode = null;
+
+  if (onboarding?.step === 'platform') {
+    stepContent = (
       <LandingPage
+        key="platform"
         onSelectPlatform={handleSelectPlatform}
         onTryDemo={() => {
           onSetCsvImportError(null);
@@ -171,22 +165,18 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
         }}
       />
     );
-  }
-
-  if (onboarding.step === 'add_source_platform') {
-    return (
-      <React.Suspense fallback={<OnboardingStepFallback />}>
+  } else if (onboarding?.step === 'add_source_platform') {
+    stepContent = (
+      <React.Suspense key="add_source_platform" fallback={<ModalSkeleton />}>
         <AddSourcePickerModal
           onSelectSource={handleSelectPlatformForCombine}
           onClose={() => onSetOnboarding(null)}
         />
       </React.Suspense>
     );
-  }
-
-  if (onboarding.step === 'demo_prefs') {
-    return (
-      <React.Suspense fallback={<OnboardingStepFallback />}>
+  } else if (onboarding?.step === 'demo_prefs') {
+    stepContent = (
+      <React.Suspense key="demo_prefs" fallback={<ModalSkeleton />}>
         <OnboardingDemoStep
           intent={onboarding.intent}
           bodyMapGender={bodyMapGender}
@@ -201,9 +191,7 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
         />
       </React.Suspense>
     );
-  }
-
-  if (onboarding.step === 'unified_modal') {
+  } else if (onboarding?.step === 'unified_modal') {
     const platform = (onboarding.platform || 'other') as Platform;
 
     const hasSavedHevySession =
@@ -220,10 +208,10 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
           ? hasSavedLyftaSession
           : false;
 
-    return (
-      <React.Suspense fallback={<OnboardingStepFallback />}>
+    stepContent = (
+      <React.Suspense key="unified_modal" fallback={<ModalSkeleton />}>
         <UnifiedPlatformModal
-            intent={onboarding.intent}
+          intent={onboarding.intent}
           platform={platform}
           onHevyLogin={onHevyLogin}
           onHevyApiKeyLogin={onHevyApiKeyLogin}
@@ -235,7 +223,7 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
           onProcessFile={onProcessFile}
           csvImportError={csvImportError}
           onSetCsvImportError={onSetCsvImportError}
-          preferencesConfirmed={preferencesConfirmed}
+          preferencesConfirmed={preferencesConfirmed || getPreferencesConfirmed()}
           bodyMapGender={bodyMapGender}
           weightUnit={weightUnit}
           onSetBodyMapGender={onSetBodyMapGender}
@@ -266,11 +254,11 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
               step: 'platform',
             })
           }
-            onClose={closeForUpdate}
+          onClose={closeForUpdate}
         />
       </React.Suspense>
     );
   }
 
-  return null;
+  return <AnimatePresence>{stepContent}</AnimatePresence>;
 };

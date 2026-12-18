@@ -260,25 +260,28 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <span className="font-medium text-[7px] sm:text-xs scale-150 sm:scale-100 ">Flex</span>
           </button>
 
-          <button
-            onClick={onToggleCalendarOpen}
-            className={`sm:hidden w-full h-full relative flex flex-col items-center justify-center px-2 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer ${
-              hasActiveCalendarFilter
-                ? 'bg-white/10 border border-yellow-500/50 text-white shadow-sm'
-                : 'bg-black/20 hover:bg-black/60 text-slate-200'
-            }`}
-            title="Calendar"
-            aria-label="Calendar"
-          >
-            {calendarOpen ? (
-              <Pencil className="w-5 h-5" />
-            ) : hasActiveCalendarFilter ? (
-              <Pencil className="w-5 h-5" />
-            ) : (
-              <Calendar className="w-5 h-5" />
-            )}
+          <div className="sm:hidden relative w-full h-full">
+            <button
+              type="button"
+              onClick={onToggleCalendarOpen}
+              className={`w-full h-full relative flex flex-col items-center justify-center px-2 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer ${
+                hasActiveCalendarFilter
+                  ? 'bg-white/10 border border-yellow-500/50 text-white shadow-sm'
+                  : 'bg-black/20 hover:bg-black/60 text-slate-200'
+              }`}
+              title="Calendar"
+              aria-label="Calendar"
+            >
+              {calendarOpen ? (
+                <Pencil className="w-5 h-5" />
+              ) : hasActiveCalendarFilter ? (
+                <Pencil className="w-5 h-5" />
+              ) : (
+                <Calendar className="w-5 h-5" />
+              )}
 
-            <span className="text-[11px] sm:text-xs font-semibold leading-none mt-1">Calendar</span>
+              <span className="text-[11px] sm:text-xs font-semibold leading-none mt-1">Calendar</span>
+            </button>
 
             {hasActiveCalendarFilter && !calendarOpen ? (
               <button
@@ -294,7 +297,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 <X className="w-3 h-3" />
               </button>
             ) : null}
-          </button>
+          </div>
         </nav>
       </div>
     </header>
