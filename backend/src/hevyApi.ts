@@ -196,33 +196,36 @@ export const hevyRefreshToken = async (
   const body = { refresh_token: trimmedRefreshToken };
   const refreshUrl = buildEndpointUrl(HEVY_REFRESH_PATH);
 
-  let res: Response;
+  const { signal, cleanup } = mergeSignals(HEVY_REFRESH_TIMEOUT_MS, context.signal);
   try {
-    res = await fetch(refreshUrl, {
+    const res = await fetch(refreshUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
-      signal: timeoutSignal(HEVY_REFRESH_TIMEOUT_MS),
+      signal,
     });
-  } catch (err) {
-    throw err;
-  }
 
-  if (!res.ok) {
-    const msg = await parseErrorBody(res);
-    const err = new Error(msg);
-    (err as any).statusCode = res.status;
-    throw err;
-  }
+    if (!res.ok) {
+      const msg = await parseErrorBody(res);
+      const err = new Error(msg);
+      (err as any).statusCode = res.status;
+      throw err;
+    }
 
-  const payload = mapOAuthResponse(await res.json() as HevyLoginResponse);
-  return payload;
+    const payload = mapOAuthResponse(await res.json() as HevyLoginResponse);
+    return payload;
+  } finally {
+    cleanup();
+  }
 };
 
 // Validate token by checking expiry or making a test request
-export const hevyValidateAuthToken = async (accessToken: string): Promise<boolean> => {
+export const hevyValidateAuthToken = async (
+  accessToken: string,
+  opts: { signal?: AbortSignal } = {}
+): Promise<boolean> => {
   try {
-    await hevyGetAccount(accessToken);
+    await hevyGetAccount(accessToken, opts);
     return true;
   } catch (err) {
     const status = (err as any)?.statusCode;
@@ -242,7 +245,10 @@ const accountCache = new Map<string, { at: number; account: HevyAccountResponse 
 const cacheKeyForToken = (token: string): string =>
   createHash('sha256').update(token).digest('hex').slice(0, 24);
 
-export const hevyGetAccount = async (accessToken: string): Promise<HevyAccountResponse> => {
+export const hevyGetAccount = async (
+  accessToken: string,
+  opts: { signal?: AbortSignal } = {}
+): Promise<HevyAccountResponse> => {
   const now = Date.now();
   const cacheKey = cacheKeyForToken(accessToken);
   const cached = accountCache.get(cacheKey);
@@ -254,22 +260,35 @@ export const hevyGetAccount = async (accessToken: string): Promise<HevyAccountRe
   }
   if (cached) accountCache.delete(cacheKey);
 
-  const res = await fetch(`${HEVY_BASE_URL}/user/account`, {
-    method: 'GET',
-    headers: buildHeaders(accessToken),
-    // Fail fast: a hung upstream must not park the Express request (and its
-    // buffered history) until the client's own timeout fires.
-    signal: timeoutSignal(20_000),
-  });
+  const { signal, cleanup } = mergeSignals(20_000, opts.signal);
+  let account: HevyAccountResponse;
+  try {
+    const res = await fetch(`${HEVY_BASE_URL}/user/account`, {
+      method: 'GET',
+      headers: buildHeaders(accessToken),
+      // Fail fast: a hung upstream must not park the Express request (and its
+      // buffered history) until the client's own timeout fires.
+      signal,
+    });
 
-  if (!res.ok) {
-    const msg = await parseErrorBody(res);
-    const err = new Error(msg);
-    (err as any).statusCode = res.status;
+    if (!res.ok) {
+      const msg = await parseErrorBody(res);
+      const err = new Error(msg);
+      (err as any).statusCode = res.status;
+      throw err;
+    }
+
+    account = (await res.json()) as HevyAccountResponse;
+  } finally {
+    cleanup();
+  }
+
+  if (!account || typeof account !== 'object') {
+    const err = new Error('Invalid response from Hevy API');
+    (err as any).statusCode = 502;
     throw err;
   }
 
-  const account = (await res.json()) as HevyAccountResponse;
   accountCache.set(cacheKey, { at: Date.now(), account });
   if (accountCache.size > ACCOUNT_CACHE_MAX) {
     const oldest = accountCache.keys().next();
@@ -278,10 +297,20 @@ export const hevyGetAccount = async (accessToken: string): Promise<HevyAccountRe
   return { ...account };
 };
 
+const throwIfAborted = (signal?: AbortSignal): void => {
+  if (signal?.aborted) {
+    const err = new Error('Request aborted');
+    err.name = 'AbortError';
+    (err as any).statusCode = 499;
+    throw err;
+  }
+};
+
 export const hevyGetWorkoutsPaged = async (
   accessToken: string,
-  opts: { username: string; offset: number; limit?: number }
+  opts: { username: string; offset: number; limit?: number; signal?: AbortSignal }
 ): Promise<HevyPagedWorkoutsResponse> => {
+  throwIfAborted(opts.signal);
   const limit = Math.min(Math.max(opts.limit ?? 5, 1), 10);
   const chunkSize = 5;
   const maxChunks = Math.ceil(limit / chunkSize);
@@ -301,25 +330,38 @@ export const hevyGetWorkoutsPaged = async (
         offset: String(chunkOffset),
       });
 
-      const res = await fetch(`${HEVY_BASE_URL}/user_workouts_paged?${params.toString()}`, {
-        method: 'GET',
-        headers: buildHeaders(accessToken),
-        signal: timeoutSignal(20_000),
-      });
+      const { signal, cleanup } = mergeSignals(20_000, opts.signal);
+      try {
+        const res = await fetch(`${HEVY_BASE_URL}/user_workouts_paged?${params.toString()}`, {
+          method: 'GET',
+          headers: buildHeaders(accessToken),
+          signal,
+        });
 
-      if (!res.ok) {
-        const msg = await parseErrorBody(res);
-        const err = new Error(msg);
-        (err as any).statusCode = res.status;
-        throw err;
+        if (!res.ok) {
+          const msg = await parseErrorBody(res);
+          const err = new Error(msg);
+          (err as any).statusCode = res.status;
+          throw err;
+        }
+
+        const data = (await res.json()) as HevyPagedWorkoutsResponse;
+        // A malformed 200 must fail loudly (and not be cached by callers)
+        // instead of masquerading as an empty tail page.
+        if (!data || typeof data !== 'object' || !Array.isArray(data.workouts)) {
+          const err = new Error('Invalid response from Hevy API');
+          (err as any).statusCode = 502;
+          throw err;
+        }
+        return data;
+      } finally {
+        cleanup();
       }
-
-      return (await res.json()) as HevyPagedWorkoutsResponse;
     }),
   );
 
   for (const data of chunkResponses) {
-    const chunkWorkouts = data.workouts ?? [];
+    const chunkWorkouts = data.workouts;
     workouts.push(...chunkWorkouts);
     if (chunkWorkouts.length < chunkSize) break;
     if (workouts.length >= limit) break;

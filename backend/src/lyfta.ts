@@ -1,5 +1,5 @@
 import type { HevyPagedWorkoutsResponse } from './types';
-import { timeoutSignal } from './abortSignal';
+import { mergeTimeoutSignal, timeoutSignal } from './abortSignal';
 
 const LYFTA_BASE_URL = 'https://my.lyfta.app';
 
@@ -16,6 +16,35 @@ const parseErrorBody = async (res: Response): Promise<string> => {
     return text || `${res.status} ${res.statusText}`;
   } catch {
     return `${res.status} ${res.statusText}`;
+  }
+};
+
+// A 200 with an unexpected shape must surface as a retryable failure, never
+// as an empty/partial (and then cached) sync.
+const invalidResponse = (message = 'Invalid response from Lyfta API'): Error => {
+  const err = new Error(message);
+  (err as any).statusCode = 502;
+  return err;
+};
+
+const throwIfAborted = (signal?: AbortSignal): void => {
+  if (signal?.aborted) {
+    const err = new Error('Request aborted');
+    err.name = 'AbortError';
+    (err as any).statusCode = 499;
+    throw err;
+  }
+};
+
+const assertValidPageShape = (data: { workouts?: unknown; total_pages?: unknown }): void => {
+  if (!data || typeof data !== 'object' || !Array.isArray(data.workouts)) {
+    throw invalidResponse();
+  }
+  if (data.total_pages != null) {
+    const totalPages = Number(data.total_pages);
+    if (!Number.isFinite(totalPages) || totalPages < 0) {
+      throw invalidResponse();
+    }
   }
 };
 
@@ -78,75 +107,90 @@ export interface LyfatGetWorkoutSummaryResponse {
 
 export const lyfatGetWorkouts = async (
   apiKey: string,
-  opts: { limit?: number; page?: number } = {}
+  opts: { limit?: number; page?: number; signal?: AbortSignal } = {}
 ): Promise<LyfatGetWorkoutsResponse> => {
+  throwIfAborted(opts.signal);
   const { limit = 100, page = 1 } = opts;
   const params = new URLSearchParams({
     limit: String(Math.min(limit, 100)), // Cap at 100
     page: String(page),
   });
 
-  const res = await fetch(`${LYFTA_BASE_URL}/api/v1/workouts?${params.toString()}`, {
+  const { signal, cleanup } = mergeTimeoutSignal(20_000, opts.signal);
+  try {
+    const res = await fetch(`${LYFTA_BASE_URL}/api/v1/workouts?${params.toString()}`, {
+      method: 'GET',
+      headers: buildHeaders(apiKey),
+      signal,
+    });
+
+    if (!res.ok) {
+      const msg = await parseErrorBody(res);
+      const err = new Error(msg);
+      (err as any).statusCode = res.status;
+      throw err;
+    }
+
+    const data = (await res.json()) as LyfatGetWorkoutsResponse;
+    assertValidPageShape(data);
+    return data;
+  } finally {
+    cleanup();
+  }
+};
+
+export const lyfatValidateApiKey = async (apiKey: string): Promise<boolean> => {
+  const res = await fetch(`${LYFTA_BASE_URL}/api/v1/exercises?limit=1`, {
     method: 'GET',
     headers: buildHeaders(apiKey),
     signal: timeoutSignal(20_000),
   });
 
-  if (!res.ok) {
-    const msg = await parseErrorBody(res);
-    const err = new Error(msg);
-    (err as any).statusCode = res.status;
-    throw err;
-  }
+  if (res.status === 200) return true;
+  if (res.status === 401 || res.status === 403) return false;
 
-  return (await res.json()) as LyfatGetWorkoutsResponse;
-};
-
-export const lyfatValidateApiKey = async (apiKey: string): Promise<boolean> => {
-  try {
-    const res = await fetch(`${LYFTA_BASE_URL}/api/v1/exercises?limit=1`, {
-      method: 'GET',
-      headers: buildHeaders(apiKey),
-      signal: timeoutSignal(20_000),
-    });
-
-    if (res.status === 200) return true;
-    if (res.status === 401 || res.status === 403) return false;
-
-    // Any other status is a validation error
-    return false;
-  } catch {
-    return false;
-  }
+  // Only a confirmed auth failure proves the key is bad. Any other status
+  // (429, 5xx, unexpected 4xx) — and any network/timeout throw above — is a
+  // retryable upstream problem; surface it instead of invalidating a good key.
+  const msg = await parseErrorBody(res);
+  const err = new Error(msg);
+  (err as any).statusCode = res.status;
+  throw err;
 };
 
 const LYFTA_PAGE_CONCURRENCY = 4;
 const LYFTA_MAX_PAGES = 500;
 
-export const lyfatGetAllWorkouts = async (apiKey: string): Promise<{ workouts: LyfatGetWorkoutsResponse['workouts']; truncated: boolean }> => {
+export const lyfatGetAllWorkouts = async (
+  apiKey: string,
+  opts: { signal?: AbortSignal } = {}
+): Promise<{ workouts: LyfatGetWorkoutsResponse['workouts']; truncated: boolean }> => {
   const allWorkouts: LyfatGetWorkoutsResponse['workouts'] = [];
   // Safety cap: total_pages is server-controlled; never loop unbounded.
   // Truncation is surfaced (not silent) so callers can say so.
-  const first = await lyfatGetWorkouts(apiKey, { limit: 100, page: 1 });
-  if (!Array.isArray(first.workouts)) {
-    throw new Error('Invalid response from Lyfta API');
-  }
+  throwIfAborted(opts.signal);
+  const first = await lyfatGetWorkouts(apiKey, { limit: 100, page: 1, signal: opts.signal });
+  assertValidPageShape(first);
   allWorkouts.push(...first.workouts);
 
   const totalPages = Math.max(1, Number(first.total_pages ?? 1) || 1);
   const lastPage = Math.min(totalPages, LYFTA_MAX_PAGES);
   let page = 2;
   while (page <= lastPage) {
+    throwIfAborted(opts.signal);
     const batch: number[] = [];
     while (batch.length < LYFTA_PAGE_CONCURRENCY && page + batch.length <= lastPage) {
       batch.push(page + batch.length);
     }
     const responses = await Promise.all(
-      batch.map((pageNumber) => lyfatGetWorkouts(apiKey, { limit: 100, page: pageNumber })),
+      batch.map((pageNumber) => lyfatGetWorkouts(apiKey, { limit: 100, page: pageNumber, signal: opts.signal })),
     );
     for (const response of responses) {
-      if (!Array.isArray(response.workouts)) {
-        throw new Error('Invalid response from Lyfta API');
+      assertValidPageShape(response);
+      // Empty non-first page inside the advertised total_pages is a
+      // suspicious partial response — fail instead of caching a truncated sync.
+      if (response.workouts.length === 0) {
+        throw invalidResponse();
       }
       allWorkouts.push(...response.workouts);
     }
@@ -158,29 +202,37 @@ export const lyfatGetAllWorkouts = async (apiKey: string): Promise<{ workouts: L
 
 export const lyfatGetWorkoutSummaries = async (
   apiKey: string,
-  opts: { limit?: number; page?: number } = {}
+  opts: { limit?: number; page?: number; signal?: AbortSignal } = {}
 ): Promise<LyfatGetWorkoutSummaryResponse> => {
+  throwIfAborted(opts.signal);
   const { limit = 1000, page = 1 } = opts;
   const params = new URLSearchParams({
     limit: String(Math.min(limit, 1000)), // Cap at 1000 for summary endpoint
     page: String(page),
   });
 
-  const res = await fetch(`${LYFTA_BASE_URL}/api/v1/workouts/summary?${params.toString()}`, {
-    method: 'GET',
-    headers: buildHeaders(apiKey),
-    // Summary pages carry up to 1000 records — allow longer than the 20s default.
-    signal: timeoutSignal(45_000),
-  });
+  const { signal, cleanup } = mergeTimeoutSignal(45_000, opts.signal);
+  try {
+    const res = await fetch(`${LYFTA_BASE_URL}/api/v1/workouts/summary?${params.toString()}`, {
+      method: 'GET',
+      headers: buildHeaders(apiKey),
+      // Summary pages carry up to 1000 records — allow longer than the 20s default.
+      signal,
+    });
 
-  if (!res.ok) {
-    const msg = await parseErrorBody(res);
-    const err = new Error(msg);
-    (err as any).statusCode = res.status;
-    throw err;
+    if (!res.ok) {
+      const msg = await parseErrorBody(res);
+      const err = new Error(msg);
+      (err as any).statusCode = res.status;
+      throw err;
+    }
+
+    const data = (await res.json()) as LyfatGetWorkoutSummaryResponse;
+    assertValidPageShape(data);
+    return data;
+  } finally {
+    cleanup();
   }
-
-  return (await res.json()) as LyfatGetWorkoutSummaryResponse;
 };
 
 interface LyfatGetExerciseProgressResponse {
@@ -234,28 +286,32 @@ export const lyfatGetExerciseWeightUnits = async (
   return unitMap;
 };
 
-export const lyfatGetAllWorkoutSummaries = async (apiKey: string): Promise<{ summaries: LyfatGetWorkoutSummaryResponse['workouts']; truncated: boolean }> => {
+export const lyfatGetAllWorkoutSummaries = async (
+  apiKey: string,
+  opts: { signal?: AbortSignal } = {}
+): Promise<{ summaries: LyfatGetWorkoutSummaryResponse['workouts']; truncated: boolean }> => {
   const allSummaries: LyfatGetWorkoutSummaryResponse['workouts'] = [];
-  const first = await lyfatGetWorkoutSummaries(apiKey, { limit: 1000, page: 1 });
-  if (!Array.isArray(first.workouts)) {
-    throw new Error('Invalid response from Lyfta API');
-  }
+  throwIfAborted(opts.signal);
+  const first = await lyfatGetWorkoutSummaries(apiKey, { limit: 1000, page: 1, signal: opts.signal });
+  assertValidPageShape(first);
   allSummaries.push(...first.workouts);
 
   const totalPages = Math.max(1, Number(first.total_pages ?? 1) || 1);
   const lastPage = Math.min(totalPages, LYFTA_MAX_PAGES);
   let page = 2;
   while (page <= lastPage) {
+    throwIfAborted(opts.signal);
     const batch: number[] = [];
     while (batch.length < LYFTA_PAGE_CONCURRENCY && page + batch.length <= lastPage) {
       batch.push(page + batch.length);
     }
     const responses = await Promise.all(
-      batch.map((pageNumber) => lyfatGetWorkoutSummaries(apiKey, { limit: 1000, page: pageNumber })),
+      batch.map((pageNumber) => lyfatGetWorkoutSummaries(apiKey, { limit: 1000, page: pageNumber, signal: opts.signal })),
     );
     for (const response of responses) {
-      if (!Array.isArray(response.workouts)) {
-        throw new Error('Invalid response from Lyfta API');
+      assertValidPageShape(response);
+      if (response.workouts.length === 0) {
+        throw invalidResponse();
       }
       allSummaries.push(...response.workouts);
     }
