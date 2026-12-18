@@ -37,7 +37,7 @@ interface HistoryExerciseCardProps {
   setTooltip: (state: TooltipState | null) => void;
 }
 
-export const HistoryExerciseCard: React.FC<HistoryExerciseCardProps> = ({
+export const HistoryExerciseCard: React.FC<HistoryExerciseCardProps> = React.memo(function HistoryExerciseCard({
   group,
   sessionKey,
   assetsMap,
@@ -55,7 +55,7 @@ export const HistoryExerciseCard: React.FC<HistoryExerciseCardProps> = ({
   onMouseEnter,
   onClearTooltip,
   setTooltip,
-}) => {
+}) {
   const userProfileContext = useMemo(() => {
     const historicalSets = exerciseHistoricalSets.get(group.exerciseName) || [];
     const repProfile = calculateRepProfile(historicalSets);
@@ -71,33 +71,48 @@ export const HistoryExerciseCard: React.FC<HistoryExerciseCardProps> = ({
     };
   }, [exerciseHistoricalSets, group.exerciseName, assetsMap, weightUnit]);
 
-  const insights = analyzeSetProgression(group.sets, {
-    exerciseName: group.exerciseName,
-    repProfile: userProfileContext.repProfile,
-    trainingLevel: trainingLevel,
-    isCompound: userProfileContext.isCompound,
-  });
-  const macroInsight = analyzeProgression(group.sets, undefined, {
-    exerciseName: group.exerciseName,
-    typicalWeightJump: userProfileContext.typicalWeightJump,
-    weightUnit: weightUnit,
-    isCompound: userProfileContext.isCompound,
-    progressionProfile: userProfileContext.progressionProfile,
-  });
-
-  const exerciseBest = currentBests.get(group.exerciseName) || 0;
-  const prEventsForSession = (exerciseBests.get(group.exerciseName) || []).filter((e) => e.sessionKey === sessionKey);
-
-  const volPrEventsForSession = (exerciseVolumePrBests.get(group.exerciseName) || []).filter((e) => e.sessionKey === sessionKey);
-  const volPrEvent = volPrEventsForSession.reduce(
-    (best, e) => (!best || e.volume > best.volume ? e : best),
-    null as ExerciseVolumePrEvent | null
+  // Set-progression analyses are the expensive per-card work; memoize them
+  // (and the small derived lists below) so unrelated re-renders — e.g.
+  // tooltip hover state in HistoryView — do not redo them.
+  const { insights, macroInsight } = useMemo(
+    () => ({
+      insights: analyzeSetProgression(group.sets, {
+        exerciseName: group.exerciseName,
+        repProfile: userProfileContext.repProfile,
+        trainingLevel: trainingLevel,
+        isCompound: userProfileContext.isCompound,
+      }),
+      macroInsight: analyzeProgression(group.sets, undefined, {
+        exerciseName: group.exerciseName,
+        typicalWeightJump: userProfileContext.typicalWeightJump,
+        weightUnit: weightUnit,
+        isCompound: userProfileContext.isCompound,
+        progressionProfile: userProfileContext.progressionProfile,
+      }),
+    }),
+    [group, trainingLevel, userProfileContext, weightUnit],
   );
 
-  const volHistory = exerciseVolumeHistory.get(group.exerciseName) || [];
-  const sparklineData = volHistory.slice(0, 6).map((v) => v.volume).reverse();
+  const exerciseBest = currentBests.get(group.exerciseName) || 0;
+  const prEventsForSession = useMemo(
+    () => (exerciseBests.get(group.exerciseName) || []).filter((e) => e.sessionKey === sessionKey),
+    [exerciseBests, group.exerciseName, sessionKey],
+  );
 
-  const volPrAnchorIndex = (() => {
+  const volPrEvent = useMemo(() => {
+    const events = (exerciseVolumePrBests.get(group.exerciseName) || []).filter((e) => e.sessionKey === sessionKey);
+    return events.reduce(
+      (best, e) => (!best || e.volume > best.volume ? e : best),
+      null as ExerciseVolumePrEvent | null,
+    );
+  }, [exerciseVolumePrBests, group.exerciseName, sessionKey]);
+
+  const sparklineData = useMemo(
+    () => (exerciseVolumeHistory.get(group.exerciseName) || []).slice(0, 6).map((v) => v.volume).reverse(),
+    [exerciseVolumeHistory, group.exerciseName],
+  );
+
+  const volPrAnchorIndex = useMemo(() => {
     if (!volPrEvent) return -1;
 
     const idx = group.sets.findIndex(
@@ -121,7 +136,7 @@ export const HistoryExerciseCard: React.FC<HistoryExerciseCardProps> = ({
       }
     }
     return bestIdx;
-  })();
+  }, [group.sets, volPrEvent]);
 
   const baseExerciseName = stripExerciseSourceLabel(group.exerciseName);
   const asset = assetsMap?.get(baseExerciseName);
@@ -159,4 +174,4 @@ export const HistoryExerciseCard: React.FC<HistoryExerciseCardProps> = ({
       </Reveal>
     </LazyRender>
   );
-};
+});

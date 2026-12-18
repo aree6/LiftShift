@@ -17,14 +17,14 @@ interface HistoryExerciseHeaderProps {
   onExerciseClick?: (exerciseName: string) => void;
 }
 
-export const HistoryExerciseHeader: React.FC<HistoryExerciseHeaderProps> = ({
+export const HistoryExerciseHeader: React.FC<HistoryExerciseHeaderProps> = React.memo(function HistoryExerciseHeader({
   group,
   asset,
   sparklineData,
   exerciseBest,
   weightUnit,
   onExerciseClick,
-}) => {
+}) {
   const isLowerWeightBetter = getLoadProgressionDirection(group.exerciseName) === 'lower';
 
   return (
@@ -63,4 +63,4 @@ export const HistoryExerciseHeader: React.FC<HistoryExerciseHeaderProps> = ({
       </div>
     </div>
   );
-};
+});

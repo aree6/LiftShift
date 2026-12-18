@@ -20,6 +20,7 @@ import { formatRelativeTime } from "../../../utils/date/dateUtils";
 import { FANCY_FONT } from "../../../utils/ui/uiConstants";
 import { SessionDeltaBadge } from "./SessionDeltaBadge";
 import { HistorySessionBodyMap, MuscleSetsList } from "./HistorySessionBodyMap";
+import { useIsMobile } from "../../insights/useIsMobile";
 
 interface HistorySessionHeaderCardProps {
   session: Session;
@@ -40,7 +41,7 @@ interface HistorySessionHeaderCardProps {
 
 export const HistorySessionHeaderCard: React.FC<
   HistorySessionHeaderCardProps
-> = ({
+> = React.memo(function HistorySessionHeaderCard({
   session,
   effectiveNow,
   weightUnit,
@@ -55,14 +56,26 @@ export const HistorySessionHeaderCard: React.FC<
   setTooltip,
   toggleCollapsed,
   onNavigateToSession,
-}) => {
+}) {
   const [copied, setCopied] = useState(false);
+  // Tailwind `sm` (640px) breakpoint: the mobile block below is `sm:hidden`
+  // and the desktop block/body-map are `hidden sm:flex`. Gate rendering by
+  // the same breakpoint (initialized synchronously from window.innerWidth)
+  // so only one BodyMap SVG + muscle list is mounted, instead of both
+  // copies on every session. When there is no heatmap data the desktop
+  // info block is the only one shown at any width, so it always renders.
+  const isNarrow = useIsMobile(640);
 
   const handleCopyWorkout = async () => {
     const allSets: WorkoutSet[] = session.exercises.flatMap((ex) => ex.sets);
-    await exportSetsAndCopyTextOnly(allSets);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await exportSetsAndCopyTextOnly(allSets);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      // Copy failed (both clipboard APIs rejected) — do not show "Copied".
+      console.warn('Copy workout failed', err);
+    }
   };
 
   return (
@@ -95,7 +108,7 @@ export const HistorySessionHeaderCard: React.FC<
       <div className="absolute inset-0 bg-slate-700/10 pointer-events-none rounded-2xl" />
       <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/5 rounded-full blur-3xl -mr-10 -mt-10 pointer-events-none group-hover:bg-blue-500/10 transition-colors duration-200"></div>
 
-      {sessionHeatmapHasData && (
+      {sessionHeatmapHasData && isNarrow && (
         <div
           className={`relative z-10 w-full sm:hidden grid grid-cols-[auto_1fr_1fr] gap-x-3 gap-y-1 transition-[grid-template-rows] duration-200 ease-out ${isCollapsed ? "grid-rows-[auto_auto]" : "grid-rows-[auto_auto_1.75rem_1.75rem_1.75rem_1.75rem_auto]"}`}
         >
@@ -230,6 +243,7 @@ export const HistorySessionHeaderCard: React.FC<
         </div>
       )}
 
+      {(!sessionHeatmapHasData || !isNarrow) && (
       <div
         className={
           sessionHeatmapHasData
@@ -325,6 +339,7 @@ export const HistorySessionHeaderCard: React.FC<
           <MuscleSetsList muscleVolumes={sessionMuscleVolumes} />
         </div>
       </div>
+      )}
 
       <div
         className={
@@ -339,7 +354,7 @@ export const HistorySessionHeaderCard: React.FC<
         />
       </div>
 
-      {sessionHeatmapHasData && (
+      {sessionHeatmapHasData && !isNarrow && (
         <div
           data-no-toggle
           className="hidden sm:flex relative z-10 flex-shrink-0 items-stretch pl-1 sm:pl-4 py-1 sm:py-2 border-l border-slate-800/50 self-stretch overflow-visible"
@@ -358,4 +373,4 @@ export const HistorySessionHeaderCard: React.FC<
       )}
     </div>
   );
-};
+});

@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { memo, useId } from 'react';
 
 function catmullRomPath(pts: { x: number; y: number }[]): string {
   if (pts.length < 2) return '';
@@ -17,13 +17,13 @@ function catmullRomPath(pts: { x: number; y: number }[]): string {
   return d;
 }
 
-export const Sparkline: React.FC<{ data: number[]; width?: number; height?: number; color?: string; title?: string }> = ({
+export const Sparkline: React.FC<{ data: number[]; width?: number; height?: number; color?: string; title?: string }> = memo(function Sparkline({
   data,
   width = 60,
   height = 20,
   color = '#10b981',
   title,
-}) => {
+}) {
   if (data.length < 2) return null;
   const rawId = useId();
   const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -96,4 +96,4 @@ export const Sparkline: React.FC<{ data: number[]; width?: number; height?: numb
       </svg>
     </span>
   );
-};
+});
