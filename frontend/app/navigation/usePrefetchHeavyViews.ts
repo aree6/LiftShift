@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { preloadAppModalComponents } from '../../components/modals/preloadableModals';
 
 export const usePrefetchHeavyViews = (enabled = true): void => {
   useEffect(() => {
@@ -52,5 +53,23 @@ export const usePrefetchHeavyViews = (enabled = true): void => {
       cancelIdle();
       timers.forEach((t) => clearTimeout(t));
     };
+  }, [enabled]);
+};
+
+
+/**
+ * Prefetch the lazy modal chunks used by the app shell (Update Data,
+ * Preferences, demo prefs, add-source) during idle after data is loaded so
+ * opening a modal never flashes the loading fallback on slow connections.
+ */
+export const usePrefetchAppModals = (enabled = true): void => {
+  useEffect(() => {
+    if (!enabled) return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) return;
+
+    // Small modal chunks: fetch in parallel as soon as the app shell is ready
+    // so opening Update Data / Settings never waits on a chunk.
+    void preloadAppModalComponents();
   }, [enabled]);
 };

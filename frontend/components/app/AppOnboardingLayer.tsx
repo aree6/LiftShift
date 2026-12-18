@@ -58,8 +58,6 @@ export const AppOnboardingLayer: React.FC<AppOnboardingLayerProps> = ({
   onLyfatLogin,
   onLyfatSyncSaved,
 }) => {
-  if (!onboarding) return null;
-
   return (
     <AppOnboardingSteps
       onboarding={onboarding}

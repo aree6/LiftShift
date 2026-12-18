@@ -357,17 +357,15 @@ export const HistorySessionHeaderCard: React.FC<
       {sessionHeatmapHasData && !isNarrow && (
         <div
           data-no-toggle
-          className="hidden sm:flex relative z-10 flex-shrink-0 items-stretch pl-1 sm:pl-4 py-1 sm:py-2 border-l border-slate-800/50 self-stretch overflow-visible"
+          className="hidden sm:flex relative z-10 flex-shrink-0 items-center justify-center pl-1 sm:pl-4 py-1 sm:py-2 border-l border-slate-800/50 self-stretch overflow-hidden"
         >
-          <div className="w-[50vw] h-[30vh] sm:w-32 sm:h-28 md:w-60 md:h-36 md:-mr-6 flex items-center justify-center overflow-visible">
-            <div className="w-full h-full md:scale-[1.7] mt-10 overflow-visible">
-              <HistorySessionBodyMap
-                muscleVolumes={sessionMuscleVolumes}
-                muscleMaxVolume={sessionMuscleMaxVolume}
-                bodyMapGender={bodyMapGender}
-                setTooltip={setTooltip}
-              />
-            </div>
+          <div className="h-28 md:h-36 w-36 md:w-48 flex items-center justify-center overflow-hidden">
+            <HistorySessionBodyMap
+              muscleVolumes={sessionMuscleVolumes}
+              muscleMaxVolume={sessionMuscleMaxVolume}
+              bodyMapGender={bodyMapGender}
+              setTooltip={setTooltip}
+            />
           </div>
         </div>
       )}
