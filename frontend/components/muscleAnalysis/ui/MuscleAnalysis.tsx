@@ -21,6 +21,8 @@ import { calculateHypertrophyScoresWithExerciseTrends, HypertrophyScoreResult } 
 import type { MuscleVolumeThresholds } from '../../../utils/muscle/hypertrophy/muscleParams';
 import { computationCache } from '../../../utils/storage/computationCache';
 import { dashboardCacheKeys } from '../../../utils/storage/cacheKeys';
+import { analyzeExerciseTrendCore, type ExerciseTrendCoreResult } from '../../../utils/analysis/exerciseTrend';
+import { getExerciseTrendMode, type ExerciseTrendMode } from '../../../utils/storage/localStorage';
 
 interface MuscleAnalysisProps {
   data: WorkoutSet[];
@@ -36,6 +38,7 @@ interface MuscleAnalysisProps {
   now?: Date;
   secondarySetMultiplier?: number;
   exerciseStats?: ExerciseStats[];
+  exerciseTrendMode?: ExerciseTrendMode;
 }
 
 export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
@@ -52,7 +55,12 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
   now,
   secondarySetMultiplier = 0.5,
   exerciseStats,
+  exerciseTrendMode,
 }) => {
+  const effectiveTrendMode = useMemo<ExerciseTrendMode>(
+    () => exerciseTrendMode ?? getExerciseTrendMode(),
+    [exerciseTrendMode]
+  );
   const [weeklySetsChartView, setWeeklySetsChartView] = useState<'heatmap' | 'radar'>('heatmap');
   const [hoverTooltip, setHoverTooltip] = useState<TooltipData | null>(null);
 
@@ -142,7 +150,18 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     filterCacheKey,
     secondarySetMultiplier,
     exerciseStats,
+    exerciseTrendMode: effectiveTrendMode,
   });
+
+  // Trend results computed with the user's configured mode so hypertrophy
+  // progress scores match Exercise/Dashboard instead of falling back reactive.
+  const exerciseTrendResults = useMemo(() => {
+    const map = new Map<string, ExerciseTrendCoreResult>();
+    for (const stat of exerciseStats ?? []) {
+      map.set(stat.name, analyzeExerciseTrendCore(stat, { trendMode: effectiveTrendMode }));
+    }
+    return map;
+  }, [exerciseStats, effectiveTrendMode]);
 
   // Compute hypertrophy scores (same function as dashboard, computed once and reused)
   const hypertrophyScores = useMemo(() => {
@@ -163,6 +182,7 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
       effectiveNow.getTime(),
       trainingLevel,
       secondarySetMultiplier,
+      effectiveTrendMode,
     )}:ma:${weeklySetsWindow}`;
 
     return computationCache.getOrCompute(
@@ -178,10 +198,11 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
           effectiveNow,
           data,
           scoreWindowStart,
+          exerciseTrendResults,
         ),
       { ttl: 10 * 60 * 1000 },
     );
-  }, [data, assetsMap, muscleRatesMap, trainingLevel, effectiveNow, weeklySetsWindow, exerciseStats, filterCacheKey, secondarySetMultiplier]);
+  }, [data, assetsMap, muscleRatesMap, trainingLevel, effectiveNow, weeklySetsWindow, exerciseStats, filterCacheKey, secondarySetMultiplier, effectiveTrendMode, exerciseTrendResults]);
 
   // Fast lookup map: muscleId → full hypertrophy score result
   const hypertrophyScoreMap = useMemo(() => {

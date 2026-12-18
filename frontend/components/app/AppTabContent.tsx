@@ -109,6 +109,7 @@ export const AppTabContent: React.FC<AppTabContentProps> = ({
             bodyMapGender={bodyMapGender}
             weightUnit={weightUnit}
             secondarySetMultiplier={secondarySetMultiplier}
+            exerciseTrendMode={exerciseTrendMode}
             now={now}
           />
         </Suspense>
@@ -165,6 +166,7 @@ export const AppTabContent: React.FC<AppTabContentProps> = ({
             stickyHeader={hasActiveCalendarFilter}
             now={now}
             secondarySetMultiplier={secondarySetMultiplier}
+            exerciseTrendMode={exerciseTrendMode}
             exerciseStats={exerciseStats}
           />
         </Suspense>

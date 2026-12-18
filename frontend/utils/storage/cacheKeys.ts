@@ -36,7 +36,7 @@ export const dashboardCacheKeys = {
   muscleTrendInsight: (filterKey: string, grouping: string, period: string, secondaryMultiplier: number = 0.5, nowTs: number = 0) =>
     `muscleTrendInsight:${VERSION}:${filterKey}:${grouping}:${period}:sec:${secondaryMultiplier}:now:${nowTs}`,
   
-  plateauAnalysis: (filterKey: string, weightUnit: string = 'kg') => `plateauAnalysis:${VERSION}:${filterKey}:${weightUnit}`,
+  plateauAnalysis: (filterKey: string, weightUnit: string = 'kg', trendMode: string = 'reactive') => `plateauAnalysis:${VERSION}:${filterKey}:${weightUnit}:${trendMode}`,
   
   prTrend: (filterKey: string, rangeMode: string, aggregationMode: string, nowTs: number = 0) => 
     `prTrend:${VERSION}:${filterKey}:${rangeMode}:${aggregationMode}:now:${nowTs}`,
@@ -66,8 +66,9 @@ export const dashboardCacheKeys = {
     period: '7d' | '30d',
     nowTs: number,
     trainingLevel: string,
-    secondaryMultiplier: number = 0.5
-  ) => `hypertrophyScores:${VERSION}:${filterKey}:${period}:${nowTs}:${trainingLevel}:sec:${secondaryMultiplier}`,
+    secondaryMultiplier: number = 0.5,
+    trendMode: string = 'reactive'
+  ) => `hypertrophyScores:${VERSION}:${filterKey}:${period}:${nowTs}:${trainingLevel}:sec:${secondaryMultiplier}:trend:${trendMode}`,
   
   windowedWorkoutSets: (filterKey: string, rangeMode: string) =>
     `windowedWorkoutSets:${VERSION}:${filterKey}:${rangeMode}`,
