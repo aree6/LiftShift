@@ -186,8 +186,7 @@ export const ActivityHeatmap = memo(({
   const { mode } = useTheme();
   const isLight = mode === 'light';
 
-  if (heatmapData.length === 0) return null;
-
+  // Hooks must run before the early return below (Rules of Hooks).
   const todayInRange = useMemo(
     () => windowedData.length > 0 && windowedData.some((d) => toLocalDateKey(d.date) === todayStr),
     [windowedData, todayStr],
@@ -199,6 +198,8 @@ export const ActivityHeatmap = memo(({
     }
     return max;
   }, [windowedData]);
+
+  if (heatmapData.length === 0) return null;
 
   const getHSLForIntensity = (intensity: number) => {
     const lightness = isLight
