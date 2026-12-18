@@ -61,8 +61,15 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
 
   // `now` from App is already resolved; don't scan every exercise history
   // (computeEffectiveNowFromStats) just for resolveEffectiveNow to discard it.
-  const computedEffectiveNow = useMemo(() => (now ? now : computeEffectiveNowFromStats(stats)), [now, stats]);
-  const effectiveNow = useMemo(() => resolveEffectiveNow(computedEffectiveNow, now), [computedEffectiveNow, now]);
+  // Still validate `now` (invalid dates fall back to computed data max).
+  const effectiveNow = useMemo(() => {
+    if (now) {
+      const ts = now.getTime();
+      const y = now.getFullYear();
+      if (Number.isFinite(ts) && ts > 0 && y > 1970 && y < 2100) return now;
+    }
+    return resolveEffectiveNow(computeEffectiveNowFromStats(stats), now);
+  }, [now, stats]);
 
   // Calculate user's training level for personalized volume thresholds
   const { trainingLevel } = useTrainingLevel(filteredData, effectiveNow);

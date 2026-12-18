@@ -38,7 +38,12 @@ export const lyfatBackendGetSets = async <TSet>(apiKey: string): Promise<Backend
     body: JSON.stringify({ apiKey, weightUnit }),
   });
 
-  if (!res.ok) throw new Error(await parseError(res));
+  if (!res.ok) {
+    const message = await parseError(res);
+    const err = new Error(message);
+    (err as any).statusCode = res.status;
+    throw err;
+  }
   const data = (await res.json()) as BackendSetsResponse<TSet>;
   browserCache.setCache(cacheKey, data);
   return data;
