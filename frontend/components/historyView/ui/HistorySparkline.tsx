@@ -24,8 +24,8 @@ export const Sparkline: React.FC<{ data: number[]; width?: number; height?: numb
   color = '#10b981',
   title,
 }) {
-  if (data.length < 2) return null;
   const rawId = useId();
+  if (data.length < 2) return null;
   const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
 
   const min = Math.min(...data);
