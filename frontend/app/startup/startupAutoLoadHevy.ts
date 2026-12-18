@@ -40,55 +40,61 @@ interface StartupLoadBehavior {
   resetOnError?: boolean;
 }
 
-export const loadHevyFromProKey = (
+// All three loaders resolve true on success and false on failure. They always
+// surface the platform error message; resetOnError additionally resets
+// onboarding itself. Startup passes resetOnError:false and awaits the result
+// so it can reset to platform on false — previously these were fire-and-forget
+// void promises whose failures were swallowed, stranding the cold-start
+// overlay when onboarding stayed null with no data.
+export const loadHevyFromProKey = async (
   deps: StartupAutoLoadParams,
   apiKey: string,
   behavior: StartupLoadBehavior = {}
-): void => {
+): Promise<boolean> => {
   const shouldResetOnError = behavior.resetOnError !== false;
   deps.setLoadingKind('hevy');
   deps.setIsAnalyzing(true);
   const startedAt = deps.startProgress();
 
-  hevyBackendGetSetsWithProApiKey<WorkoutSet>(apiKey)
-    .then((resp) => {
-      reportHistoryTruncation(resp.meta);
-      const sets = resp.sets ?? [];
+  try {
+    const resp = await hevyBackendGetSetsWithProApiKey<WorkoutSet>(apiKey);
+    reportHistoryTruncation(resp.meta);
+    const sets = resp.sets ?? [];
 
-      // Instant processing
-      const hydrated = hydrateBackendWorkoutSetsWithSource(sets, 'hevy');
-      if (hydrated.length === 0 || hydrated.every((s) => !s.parsedDate)) {
-        if (shouldResetOnError) {
-          saveSetupComplete(false);
-          deps.setHevyLoginError('Hevy data could not be parsed. Please try syncing again.');
-          deps.setOnboarding({ intent: 'initial', step: 'platform' });
-        }
-        return;
-      }
-
-      const enriched = identifyPersonalRecords(hydrated);
-      deps.setParsedData(enriched);
-      deps.setHevyLoginError(null);
-      deps.setCsvImportError(null);
-    })
-    .catch((err) => {
+    // Instant processing
+    const hydrated = hydrateBackendWorkoutSetsWithSource(sets, 'hevy');
+    if (hydrated.length === 0 || hydrated.every((s) => !s.parsedDate)) {
+      deps.setHevyLoginError('Hevy data could not be parsed. Please try syncing again.');
       if (shouldResetOnError) {
         saveSetupComplete(false);
-        deps.setHevyLoginError(getHevyErrorMessage(err));
         deps.setOnboarding({ intent: 'initial', step: 'platform' });
       }
-    })
-    .finally(() => {
-      deps.finishProgress(startedAt);
-    });
+      return false;
+    }
+
+    const enriched = identifyPersonalRecords(hydrated);
+    deps.setParsedData(enriched);
+    deps.setHevyLoginError(null);
+    deps.setCsvImportError(null);
+    return true;
+  } catch (err) {
+    deps.setHevyLoginError(getHevyErrorMessage(err));
+    if (shouldResetOnError) {
+      saveSetupComplete(false);
+      deps.setOnboarding({ intent: 'initial', step: 'platform' });
+    }
+    return false;
+  } finally {
+    deps.finishProgress(startedAt);
+  }
 };
 
-export const loadHevyFromToken = (
+export const loadHevyFromToken = async (
   deps: StartupAutoLoadParams,
   token: string,
   trackConfig?: TokenTrackConfig,
   behavior: StartupLoadBehavior = {}
-): void => {
+): Promise<boolean> => {
   const shouldResetOnError = behavior.resetOnError !== false;
   const savedRefreshToken = getHevyRefreshToken();
   deps.setLoadingKind('hevy');
@@ -99,7 +105,7 @@ export const loadHevyFromToken = (
     hevyBackendGetAccount(accessToken)
       .then(({ username }) => hevyBackendGetSets<WorkoutSet>(accessToken, username));
 
-  const applySetsResponse = (resp: { sets?: WorkoutSet[]; meta?: { workouts?: number; truncated?: boolean } }): void => {
+  const applySetsResponse = (resp: { sets?: WorkoutSet[]; meta?: { workouts?: number; truncated?: boolean } }): boolean => {
     if (trackConfig) {
       trackEvent('hevy_sync_success', { method: trackConfig.successMethod, workouts: resp.meta?.workouts });
     }
@@ -108,82 +114,82 @@ export const loadHevyFromToken = (
 
     const hydrated = hydrateBackendWorkoutSetsWithSource(sets, 'hevy');
     if (hydrated.length === 0 || hydrated.every((s) => !s.parsedDate)) {
+      deps.setHevyLoginError('Hevy data could not be parsed. Please try syncing again.');
       if (shouldResetOnError) {
         saveSetupComplete(false);
-        deps.setHevyLoginError('Hevy data could not be parsed. Please try syncing again.');
         deps.setOnboarding({ intent: 'initial', step: 'platform' });
       }
-      return;
+      return false;
     }
 
     const enriched = identifyPersonalRecords(hydrated);
     deps.setParsedData(enriched);
     deps.setHevyLoginError(null);
     deps.setCsvImportError(null);
+    return true;
   };
 
-  const attemptCredentialFallback = () => {
+  const attemptCredentialFallback = async (): Promise<boolean> => {
     const username = getHevyUsernameOrEmail();
     const password = getHevyPassword();
-    if (!username || !password) return Promise.reject(new Error('Missing saved credentials'));
-    return loadHevyFromCredentials(deps, username, password, { resetOnError: shouldResetOnError }).then((success) => {
-      if (!success) throw new Error('Credential login failed');
-    });
+    if (!username || !password) return false;
+    return loadHevyFromCredentials(deps, username, password, { resetOnError: shouldResetOnError });
   };
 
-  const attemptRefreshFallback = () => {
+  const attemptRefreshFallback = async () => {
     const username = getHevyUsernameOrEmail();
-    if (!savedRefreshToken) return Promise.reject(new Error('Missing saved refresh token'));
-    return hevyBackendRefresh(token, savedRefreshToken, username)
-      .then((r) => {
-        if (!r.auth_token) throw new Error('Missing auth token');
-        saveHevyAuthToken(r.auth_token);
-        saveHevyAuthExpiresAt(r.expires_at ?? null);
-        if (r.refresh_token) saveHevyRefreshToken(r.refresh_token);
-        return fetchSetsWithToken(r.auth_token);
-      });
+    if (!savedRefreshToken) throw new Error('Missing saved refresh token');
+    const r = await hevyBackendRefresh(token, savedRefreshToken, username);
+    if (!r.auth_token) throw new Error('Missing auth token');
+    saveHevyAuthToken(r.auth_token);
+    saveHevyAuthExpiresAt(r.expires_at ?? null);
+    if (r.refresh_token) saveHevyRefreshToken(r.refresh_token);
+    return fetchSetsWithToken(r.auth_token);
   };
 
-  const initialPromise = fetchSetsWithToken(token);
+  const surfaceFailure = (err: unknown): void => {
+    deps.setHevyLoginError(getHevyErrorMessage(err));
+    if (shouldResetOnError) {
+      saveSetupComplete(false);
+      deps.setOnboarding({ intent: 'initial', step: 'platform' });
+    }
+  };
 
-  initialPromise
-    .then((resp) => {
-      applySetsResponse(resp);
-    })
-    .catch((err) => {
-      if (trackConfig) {
-        const stage = errorStageOf(err);
-        trackEvent('hevy_sync_error', stage ? { method: trackConfig.errorMethod, stage } : { method: trackConfig.errorMethod });
+  try {
+    const resp = await fetchSetsWithToken(token);
+    return applySetsResponse(resp);
+  } catch (err) {
+    if (trackConfig) {
+      const stage = errorStageOf(err);
+      trackEvent('hevy_sync_error', stage ? { method: trackConfig.errorMethod, stage } : { method: trackConfig.errorMethod });
+    }
+    const status = (err as any)?.statusCode;
+    // B3: retry ONLY on 401 — see appAuthHevy.ts. Status-less network
+    // failures must not trigger refresh→credential fallback.
+    if (status !== 401) {
+      surfaceFailure(err);
+      return false;
+    }
+
+    try {
+      const resp = await attemptRefreshFallback();
+      return applySetsResponse(resp);
+    } catch (refreshErr) {
+      // Only a 401 from refresh earns the credential fallback; other refresh
+      // failures (5xx, timeout, ...) surface as-is instead of burning a
+      // credential login attempt behind them.
+      if ((refreshErr as any)?.statusCode !== 401) {
+        surfaceFailure(refreshErr);
+        return false;
       }
-      const status = (err as any)?.statusCode;
-      // B3: retry ONLY on 401 — see appAuthHevy.ts. Status-less network
-      // failures must not trigger refresh→credential fallback.
-      if (status !== 401) {
-        if (shouldResetOnError) {
-          saveSetupComplete(false);
-          deps.setHevyLoginError(getHevyErrorMessage(err));
-          deps.setOnboarding({ intent: 'initial', step: 'platform' });
-        }
-        return undefined;
-      }
-      return attemptRefreshFallback()
-        .catch(() => attemptCredentialFallback())
-        .catch(() => {
-          if (shouldResetOnError) {
-            saveSetupComplete(false);
-            deps.setHevyLoginError(getHevyErrorMessage(err));
-            deps.setOnboarding({ intent: 'initial', step: 'platform' });
-          }
-          return undefined;
-        });
-    })
-    .then((resp) => {
-      if (!resp) return;
-      applySetsResponse(resp);
-    })
-    .finally(() => {
-      deps.finishProgress(startedAt);
-    });
+      const recovered = await attemptCredentialFallback();
+      if (recovered) return true;
+      surfaceFailure(err);
+      return false;
+    }
+  } finally {
+    deps.finishProgress(startedAt);
+  }
 };
 
 export const loadHevyFromCredentials = async (
@@ -235,9 +241,9 @@ export const loadHevyFromCredentials = async (
     const hydrated = hydrateBackendWorkoutSetsWithSource(sets, 'hevy');
 
     if (hydrated.length === 0 || hydrated.every((s) => !s.parsedDate)) {
+      deps.setHevyLoginError('Hevy data could not be parsed. Please try syncing again.');
       if (shouldResetOnError) {
         saveSetupComplete(false);
-        deps.setHevyLoginError('Hevy data could not be parsed. Please try syncing again.');
         deps.setOnboarding({ intent: 'initial', step: 'platform' });
       }
       deps.finishProgress(startedAt);
@@ -253,9 +259,9 @@ export const loadHevyFromCredentials = async (
   } catch (err) {
     const stage = errorStageOf(err);
     trackEvent('hevy_sync_error', stage ? { method: 'auto_credentials_reload', stage } : { method: 'auto_credentials_reload' });
+    deps.setHevyLoginError(getHevyErrorMessage(err));
     if (shouldResetOnError) {
       saveSetupComplete(false);
-      deps.setHevyLoginError(getHevyErrorMessage(err));
       deps.setOnboarding({ intent: 'initial', step: 'platform' });
     }
     deps.finishProgress(startedAt);

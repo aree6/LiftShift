@@ -8,6 +8,7 @@ import {
   getLyftaApiKey,
   saveLyftaApiKey,
 } from '../../utils/storage/hevyCredentialsStorage';
+import { browserCache } from '../../utils/storage/browserCache';
 import { lyfatBackendGetSets } from '../../utils/api/lyfataBackend';
 import { identifyPersonalRecords } from '../../utils/analysis/core';
 import { hydrateBackendWorkoutSetsWithSource } from '../../app/auth/hydrateBackendWorkoutSets';
@@ -20,6 +21,9 @@ import type { AppAuthHandlersDeps } from './appAuthTypes';
 export const runLyfatSyncSaved = (deps: AppAuthHandlersDeps): void => {
   const apiKey = getLyftaApiKey();
   if (!apiKey) return;
+
+  // Explicit "sync saved": fetch fresh sets, not the cached ones.
+  browserCache.clearCacheByPrefix('lyfta');
 
   trackEvent('lyfta_sync_start', { method: 'saved_api_key' });
 
@@ -55,6 +59,8 @@ export const runLyfatSyncSaved = (deps: AppAuthHandlersDeps): void => {
 };
 
 export const runLyfatLogin = (deps: AppAuthHandlersDeps, apiKey: string): void => {
+  // Manual login: never serve sets cached under a previous key/session.
+  browserCache.clearCacheByPrefix('lyfta');
   trackEvent('lyfta_sync_start', { method: 'api_key' });
   deps.setLyfatLoginError(null);
   deps.setLoadingKind('lyfta');

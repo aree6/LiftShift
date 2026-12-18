@@ -44,6 +44,25 @@ const clearCache = (prefix: string, id: string, suffix?: string): void => {
   localStorage.removeItem(key);
 };
 
+// Drop every entry under a prefix (all ids/suffixes). Explicit login/sync
+// actions use this so a fresh credential never serves another account's — or
+// a pre-login — cached sets, while normal reads keep the 15-minute cache.
+const clearCacheByPrefix = (prefix: string): void => {
+  try {
+    const cachePrefix = `liftshift:cache:${prefix}:`;
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(cachePrefix)) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach(key => localStorage.removeItem(key));
+  } catch {
+    // Storage unavailable — nothing to clear.
+  }
+};
+
 const clearAllCache = (): void => {
   const keysToRemove: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
@@ -59,6 +78,7 @@ export const browserCache = {
   getCached,
   setCache,
   clearCache,
+  clearCacheByPrefix,
   clearAllCache,
   getCacheKey,
   BROWSER_CACHE_TTL_MS,

@@ -63,6 +63,18 @@ export const undoDismissPair = (pairId: string): void => {
   if (load().delete(pairId)) save();
 };
 
+/** Drop all dismissals (account switch / cache clear so findings resurface). */
+export const clearStrengthBalanceDismissals = (): void => {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Storage unavailable — in-memory state is still reset below.
+  }
+  cache = null;
+  dismissedIds = null;
+  listeners.forEach((l) => l());
+};
+
 /** Snapshot of currently-dismissed pair ids (cached between saves). */
 export const getDismissedPairIds = (): Set<string> => {
   if (dismissedIds) return dismissedIds;
