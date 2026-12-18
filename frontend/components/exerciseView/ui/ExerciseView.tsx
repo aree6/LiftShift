@@ -59,7 +59,9 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   // the same breakpoint so only one BodyMap mount exists at a time.
   const isBelowLg = useIsMobile(1024);
 
-  const computedEffectiveNow = useMemo(() => computeEffectiveNowFromStats(stats), [stats]);
+  // `now` from App is already resolved; don't scan every exercise history
+  // (computeEffectiveNowFromStats) just for resolveEffectiveNow to discard it.
+  const computedEffectiveNow = useMemo(() => (now ? now : computeEffectiveNowFromStats(stats)), [now, stats]);
   const effectiveNow = useMemo(() => resolveEffectiveNow(computedEffectiveNow, now), [computedEffectiveNow, now]);
 
   // Calculate user's training level for personalized volume thresholds

@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import {
   AreaChart,
   Area,
@@ -22,7 +22,7 @@ import { GAINING_PCT_THRESHOLD, LOSING_PCT_THRESHOLD } from '../../../utils/anal
 import type { WeightUnit } from '../../../utils/storage/localStorage';
 import { CustomTooltip } from './ExerciseChartTooltip';
 import { StrengthProgressionValueDot } from './StrengthProgressionValueDot';
-import { getThemeMode } from '../../../utils/storage/localStorage';
+import { useTheme } from '../../theme/ThemeProvider';
 import { getLoadProgressionDirection } from '../../../utils/exercise/loadProgression';
 
 interface ExerciseProgressChartProps {
@@ -58,30 +58,22 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
   xTicks,
   tickIndexMap,
 }) => {
-  if (!selectedStats) return null;
-  const isLowerWeightBetter = getLoadProgressionDirection(selectedStats.name) === 'lower';
+  // Hooks must run unconditionally (previously the early return sat above
+  // useState/useEffect/useMemo, violating Rules of Hooks when selection changed).
+  const { mode } = useTheme();
+  const isDarkMode = mode !== 'light';
+  const isLowerWeightBetter = selectedStats
+    ? getLoadProgressionDirection(selectedStats.name) === 'lower'
+    : false;
   const positiveLabel = isLowerWeightBetter ? 'Easier Loading' : 'Gaining';
   const negativeLabel = isLowerWeightBetter ? 'Harder Loading' : 'Losing';
 
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    const mode = getThemeMode();
-    return mode !== 'light';
-  });
-
-  useEffect(() => {
-    const handleStorageChange = () => {
-      const mode = getThemeMode();
-      setIsDarkMode(mode !== 'light');
-    };
-    
-    window.addEventListener('storage', handleStorageChange);
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, []);
-
-  const dataKeys = showUnilateral && hasUnilateralChartData
-    ? (isBodyweightLike ? ['leftReps', 'rightReps'] : ['leftOneRepMax', 'rightOneRepMax'])
-    : (isBodyweightLike ? ['reps', 'sets'] : ['oneRepMax', 'weight']);
-  const yAxisDomain = calculateYAxisDomain(chartData, dataKeys);
+  const yAxisDomain = useMemo(() => {
+    const keys = showUnilateral && hasUnilateralChartData
+      ? (isBodyweightLike ? ['leftReps', 'rightReps'] : ['leftOneRepMax', 'rightOneRepMax'])
+      : (isBodyweightLike ? ['reps', 'sets'] : ['oneRepMax', 'weight']);
+    return calculateYAxisDomain(chartData, keys);
+  }, [chartData, showUnilateral, hasUnilateralChartData, isBodyweightLike]);
 
   // Calculate gradient stops based on strength progression
   const progressionGradientStops = useMemo(() => {
@@ -122,7 +114,9 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
     }
     
     return stops;
-  }, [chartData, isBodyweightLike]);
+  }, [chartData, isBodyweightLike, isLowerWeightBetter]);
+
+  if (!selectedStats) return null;
 
   return (
     <Reveal className="w-full bg-black/50 border border-slate-700/50 rounded-2xl p-1 sm:p-2 relative flex flex-col h-[280px] sm:h-[322px]">
