@@ -9,7 +9,7 @@
  * Usage: `npm run perf:budget` (run after `npm run build`).
  *
  * Budgets are set from the post-optimization baseline (Dec 2026):
- *   landing JS gzip: 340KB measured → budget 390KB
+ *   landing JS gzip: 300KB measured → budget 332KB
  *   all JS gzip:      994KB measured → budget 1025KB
  *   CSS gzip:          ~23KB measured → budget 30KB
  * Tighten (never loosen) when the numbers improve.
@@ -24,7 +24,7 @@ const ROOT = path.resolve(__dirname, '..');
 const CLIENT = path.join(ROOT, 'dist', 'client');
 
 const BUDGETS = {
-  landingJsGzip: 400_000,
+  landingJsGzip: 340_000,
   allJsGzip: 1_050_000,
   cssGzip: 30_000,
 };

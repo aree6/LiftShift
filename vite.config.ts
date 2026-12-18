@@ -210,12 +210,6 @@ export default defineConfig(({ mode }) => {
       minify: 'terser',
       target: 'esnext',
       sourcemap: false,
-      // The app ships one stylesheet (tailwind.css). Disabling CSS code
-      // splitting keeps client and SSR builds emitting the same single asset
-      // name; with explicit code-splitting groups the two builds otherwise
-      // name the same CSS after different chunks (Loading vs Layout), leaving
-      // a duplicate 164KB stylesheet in dist/client.
-      cssCodeSplit: false,
       rolldownOptions: {
         output: {
           // Code splitting for better caching. Rolldown wraps manualChunks in
@@ -226,6 +220,11 @@ export default defineConfig(({ mode }) => {
           codeSplitting: {
             includeDependenciesRecursively: false,
             groups: [
+              // The app ships one stylesheet (tailwind.css). Keeping it in a
+              // stable named group makes client and SSR builds emit the same
+              // asset name (they otherwise name it after whichever split chunk
+              // imported it, leaving a duplicate stylesheet in dist/client).
+              { name: 'tailwind', test: /tailwind\.css$/, priority: 30 },
               { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },
               { name: 'vendor-charts', test: /node_modules[\\/]recharts[\\/]/, priority: 10 },
               { name: 'vendor-utils', test: /node_modules[\\/](date-fns|lucide-react)[\\/]/, priority: 10 },
