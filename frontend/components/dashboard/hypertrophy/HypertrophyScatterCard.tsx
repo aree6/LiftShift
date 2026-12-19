@@ -369,20 +369,20 @@ export const HypertrophyScatterCard: React.FC<HypertrophyScatterCardProps> = ({
                 type="number"
                 dataKey="volume"
                 domain={[0, 50]}
-                tick={{ fill: '#94a3b8', fontSize: 9 }}
+                tick={{ fill: 'var(--text-secondary)', fontSize: 10 }}
                 tickLine={false}
-                axisLine={{ stroke: '#475569' }}
-                label={{ value: 'Volume Score (0–50)', position: 'bottom', offset: 5, fill: '#94a3b8', fontSize: 10, fontWeight: 600 }}
+                axisLine={{ stroke: 'var(--text-muted)' }}
+                label={{ value: 'Volume Score (0–50)', position: 'bottom', offset: 5, fill: 'var(--text-secondary)', fontSize: 11, fontWeight: 600 }}
               />
               <YAxis
                 type="number"
                 dataKey="progress"
                 domain={[0, 40]}
-                tick={{ fill: '#94a3b8', fontSize: 9 }}
+                tick={{ fill: 'var(--text-secondary)', fontSize: 10 }}
                 tickLine={false}
-                axisLine={{ stroke: '#475569' }}
+                axisLine={{ stroke: 'var(--text-muted)' }}
                 width={28}
-                label={{ value: 'Progressive Overload (0–40)', angle: 0, position: 'insideTop', offset: -18, dx: +60, fill: '#94a3b8', fontSize: 10, fontWeight: 600 }}
+                label={{ value: 'Progressive Overload (0–40)', angle: 0, position: 'insideTop', offset: -18, dx: +60, fill: 'var(--text-secondary)', fontSize: 11, fontWeight: 600 }}
               />
 
               <ReferenceArea
@@ -391,7 +391,7 @@ export const HypertrophyScatterCard: React.FC<HypertrophyScatterCardProps> = ({
                 y1={0}
                 y2={PROGRESS_MID}
                 fill="rgba(239,68,68,0.12)"
-                label={{ value: 'Neglected', position: 'center', fill: '#ef4444', fontSize: 11, fontWeight: 600, opacity: 0.3 }}
+                label={{ value: 'Neglected', position: 'center', fill: '#ef4444', fontSize: 12, fontWeight: 600, opacity: 0.7 }}
               />
               <ReferenceArea
                 x1={VOLUME_MID}
@@ -399,7 +399,7 @@ export const HypertrophyScatterCard: React.FC<HypertrophyScatterCardProps> = ({
                 y1={0}
                 y2={PROGRESS_MID}
                 fill="rgba(245,158,11,0.12)"
-                label={{ value: 'Volume Focus', position: 'center', fill: '#f59e0b', fontSize: 11, fontWeight: 600, opacity: 0.3 }}
+                label={{ value: 'Volume Focus', position: 'center', fill: '#f59e0b', fontSize: 12, fontWeight: 600, opacity: 0.7 }}
               />
               <ReferenceArea
                 x1={0}
@@ -407,7 +407,7 @@ export const HypertrophyScatterCard: React.FC<HypertrophyScatterCardProps> = ({
                 y1={PROGRESS_MID}
                 y2={40}
                 fill="rgba(59,130,246,0.12)"
-                label={{ value: 'Efficiency Zone', position: 'center', fill: '#3b82f6', fontSize: 11, fontWeight: 600, opacity: 0.3 }}
+                label={{ value: 'Efficiency Zone', position: 'center', fill: '#3b82f6', fontSize: 12, fontWeight: 600, opacity: 0.7 }}
               />
               <ReferenceArea
                 x1={VOLUME_MID}
@@ -415,7 +415,7 @@ export const HypertrophyScatterCard: React.FC<HypertrophyScatterCardProps> = ({
                 y1={PROGRESS_MID}
                 y2={40}
                 fill="rgba(34,197,94,0.12)"
-                label={{ value: 'Optimal Growth', position: 'center', fill: '#22c55e', fontSize: 11, fontWeight: 600, opacity: 0.3 }}
+                label={{ value: 'Optimal Growth', position: 'center', fill: '#22c55e', fontSize: 12, fontWeight: 600, opacity: 0.7 }}
               />
 
               <RechartsTooltip cursor={false} content={<CustomScatterTooltip />} />
@@ -457,9 +457,9 @@ export const HypertrophyScatterCard: React.FC<HypertrophyScatterCardProps> = ({
                           y1={cy}
                           x2={lx}
                           y2={ly}
-                          stroke="#7f7b7b"
-                          strokeWidth={0.5}
-                          strokeOpacity={0.4}
+                          stroke="var(--text-muted)"
+                          strokeWidth={0.75}
+                          strokeOpacity={0.55}
                           strokeDasharray="2 2"
                         />
                       )}
@@ -468,8 +468,8 @@ export const HypertrophyScatterCard: React.FC<HypertrophyScatterCardProps> = ({
                         y={ly}
                         dy="0.32em"
                         textAnchor={anchor}
-                        fontSize={10}
-                        fill="#7f7b7b"
+                        fontSize={11}
+                        fill="var(--text-primary)"
                         fontWeight={600}
                         fontFamily={'"Lora", serif'}
                         fontStyle="italic"
