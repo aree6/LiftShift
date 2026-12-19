@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useMemo, useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { startOfMonth, endOfMonth, addMonths, subMonths, eachDayOfInterval, getDay } from 'date-fns';
 import { ChevronLeft, ChevronRight, Dumbbell, Target } from 'lucide-react';
 import type { DailySummary } from '../../../types';
@@ -158,29 +158,21 @@ export const ActivityHeatmap = memo(({
 
   const [tooltip, setTooltip] = useState<TooltipData | null>(null);
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
-  // Scroll to "today" once on mount only. Previously re-ran on every
-  // heatmapData change, yanking scroll away from the user mid-interaction.
+  // Scroll to the latest month once when the chart first has content. The
+  // previous deferred-scroll effect set its "done" flag before the 100ms
+  // timer fired, so StrictMode's setup→cleanup→setup cycle (or any
+  // heatmapData change during the delay) cancelled the only scroll and left
+  // the chart stuck on the oldest month. Scrolling in a layout effect after
+  // the chart is laid out lands on the latest date before first paint.
   const didInitialScrollRef = React.useRef(false);
 
-  useEffect(() => {
-    if (!scrollContainerRef.current || didInitialScrollRef.current) return;
-    didInitialScrollRef.current = true;
+  React.useLayoutEffect(() => {
+    if (didInitialScrollRef.current) return;
+    const el = scrollContainerRef.current;
+    if (!el || heatmapData.length === 0) return;
 
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const raf = requestAnimationFrame(() => {
-      timer = setTimeout(() => {
-        if (scrollContainerRef.current) {
-          scrollContainerRef.current.scrollLeft = Math.max(
-            0,
-            scrollContainerRef.current.scrollWidth - scrollContainerRef.current.clientWidth
-          );
-        }
-      }, 100);
-    });
-    return () => {
-      cancelAnimationFrame(raf);
-      if (timer != null) clearTimeout(timer);
-    };
+    el.scrollLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+    didInitialScrollRef.current = true;
   }, [heatmapData]);
 
   const { mode } = useTheme();

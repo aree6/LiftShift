@@ -6,6 +6,7 @@ import { SupportLinks } from '../layout/SupportLinks';
 import { ThemeToggleButton } from '../theme/ThemeToggleButton';
 import type { OnboardingFlow } from '../../app/onboarding/types';
 import { clearCSVData } from '../../utils/storage/localStorage';
+import { saveSetupComplete } from '../../utils/storage/dataSourceStorage';
 import { clearHistoryTruncation } from '../../app/state/historyTruncation';
 import { SEMI_FANCY_FONT } from '../../utils/ui/uiConstants';
 
@@ -44,6 +45,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     localStorage.removeItem(DEMO_MODE_KEY);
     clearCSVData();
     clearHistoryTruncation();
+    // Demo load marks setup complete; clear it on exit so a reload goes
+    // straight to the landing page instead of flashing the dashboard shell
+    // until startup auto-load discovers the cleared CSV.
+    saveSetupComplete(false);
     onSetOnboarding({ intent: 'update', step: 'platform' });
   };
   const isPendingFor = (tab: Tab): boolean => isTabPending && pendingTab === tab;
