@@ -5,7 +5,6 @@ import {
   calculateMuscleVolume,
   SVG_MUSCLE_NAMES,
   ExerciseMuscleData,
-  MuscleVolumeEntry,
   getVolumeColor,
   lookupExerciseMuscleData,
   toMuscleVolumeMap,
@@ -26,7 +25,6 @@ export interface UseMuscleVolumeDataProps {
 
 export interface UseMuscleVolumeDataReturn {
   exerciseMuscleData: Map<string, ExerciseMuscleData>;
-  muscleVolume: Map<string, MuscleVolumeEntry>;
   isLoading: boolean;
   assetsMap: Map<string, ExerciseAsset> | null;
   windowStart: Date | null;
@@ -46,7 +44,6 @@ export function useMuscleVolumeData({
   secondarySetMultiplier = 0.5,
 }: UseMuscleVolumeDataProps): UseMuscleVolumeDataReturn {
   const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(new Map());
-  const [muscleVolume, setMuscleVolume] = useState<Map<string, MuscleVolumeEntry>>(new Map());
   const [lifetimeMuscleVolumes, setLifetimeMuscleVolumes] = useState<Map<string, number>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
   const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(null);
@@ -108,22 +105,6 @@ export function useMuscleVolumeData({
       .catch(() => setAssetsMap(new Map()));
   }, []);
 
-  // Calculate muscle volumes whenever data or windowStart changes
-  useEffect(() => {
-    if (exerciseMuscleData.size === 0 || data.length === 0) {
-      setMuscleVolume(new Map());
-      return;
-    }
-
-    // Filter data based on selected window to ensure BodyMap matches the time period
-    let processedData = data;
-    if (windowStart) {
-      processedData = data.filter(s => s.parsedDate && s.parsedDate >= windowStart);
-    }
-
-    calculateMuscleVolume(processedData, exerciseMuscleData, secondarySetMultiplier).then(setMuscleVolume);
-  }, [data, exerciseMuscleData, windowStart, secondarySetMultiplier]);
-
   useEffect(() => {
     if (exerciseMuscleData.size === 0 || lifetimeData.length === 0) {
       setLifetimeMuscleVolumes(new Map());
@@ -141,7 +122,6 @@ export function useMuscleVolumeData({
 
   return {
     exerciseMuscleData,
-    muscleVolume,
     isLoading,
     assetsMap,
     windowStart,

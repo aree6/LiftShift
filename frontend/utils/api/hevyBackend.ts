@@ -1,5 +1,5 @@
 import { mergeAnalyticsHeaders } from '../integrations/analyticsClientId';
-import { buildBackendUrl, parseError, parseRetryAfterSeconds, type BackendSetsResponse } from './common';
+import { BACKEND_TIMEOUT_MS, buildBackendUrl, fetchWithTimeout, parseError, parseRetryAfterSeconds, type BackendSetsResponse } from './common';
 import { browserCache } from '../storage/browserCache';
 
 export interface BackendLoginResponse {
@@ -118,29 +118,20 @@ const clearLoginInflight = (account: string): void => {
   }
 };
 
-const BACKEND_TIMEOUT_MS = (() => {
-  const raw = Number(import.meta.env.VITE_BACKEND_TIMEOUT_MS ?? 135_000);
-  return Number.isFinite(raw) && raw > 0 ? raw : 135_000;
-})();
-
-const fetchWithTimeout = async (
-  input: RequestInfo | URL,
-  init?: RequestInit,
-  timeoutMs: number = BACKEND_TIMEOUT_MS
-): Promise<Response> => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+// Cache-clear / account switch: drop the rate-limit cooldown stash and every
+// cross-tab in-flight marker so a previous account's login state can neither
+// block nor dedup the next account's first login.
+export const clearHevyLoginAttemptState = (): void => {
   try {
-    return await fetch(input, { ...init, signal: controller.signal });
-  } catch (err) {
-    if ((err as any)?.name === 'AbortError') {
-      const timeoutErr = new Error(`Request timed out after ${timeoutMs}ms`);
-      (timeoutErr as any).statusCode = 408;
-      throw timeoutErr;
+    window.localStorage.removeItem(LOGIN_RETRY_AT_KEY);
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key?.startsWith(LOGIN_INFLIGHT_PREFIX)) keysToRemove.push(key);
     }
-    throw err;
-  } finally {
-    clearTimeout(timer);
+    keysToRemove.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    // ignore — storage unavailable
   }
 };
 
@@ -190,6 +181,14 @@ export const hevyBackendValidateProApiKey = async (apiKey: string): Promise<bool
       );
       (notFound as any).statusCode = res.status;
       throw notFound;
+    }
+    // 401/403 from the backend (or 400 invalid key) mean the key is rejected;
+    // 429/5xx/408 are transient upstream/network problems. Surface those as
+    // errors so users don't delete a working API key.
+    if (res.status >= 500 || res.status === 429 || res.status === 408) {
+      const err = new Error(msg || `Validation failed (${res.status})`);
+      (err as any).statusCode = res.status;
+      throw err;
     }
     return false;
   }
@@ -241,7 +240,8 @@ export const hevyBackendGetSetsWithProApiKey = async <TSet>(apiKey: string): Pro
 };
 
 export const hevyBackendLogin = async (emailOrUsername: string, password: string): Promise<BackendLoginResponse> => {
-  const cacheKey = browserCache.getCacheKey('hevyLogin', emailOrUsername.toLowerCase());
+  // Purge any legacy hevyLogin auth-payload entry; nothing reads that cache
+  // anymore, so stop writing it (it only duplicated live tokens on disk).
   browserCache.clearCache('hevyLogin', emailOrUsername.toLowerCase());
 
   markLoginInflight(emailOrUsername);
@@ -256,7 +256,10 @@ export const hevyBackendLogin = async (emailOrUsername: string, password: string
     const data = (await res.json()) as BackendLoginResponse;
 
     if (data.auth_token) {
-      browserCache.setCache(cacheKey, data);
+      // Explicit login: the account/sets fetched next must be fresh, not a
+      // previous session's 15-minute browser cache (possibly another user's).
+      browserCache.clearCacheByPrefix('hevySets');
+      browserCache.clearCacheByPrefix('hevyAccount');
     }
 
     return data;
@@ -289,9 +292,9 @@ export const hevyBackendRefresh = async (
   refreshToken: string,
   emailOrUsername?: string | null
 ): Promise<BackendLoginResponse> => {
-  const cacheKey = browserCache.getCacheKey('hevyLogin', (emailOrUsername || 'unknown').toLowerCase());
+  // Purge any legacy hevyLogin auth-payload entry; stop writing it (see login).
   browserCache.clearCache('hevyLogin', (emailOrUsername || 'unknown').toLowerCase());
-  
+
   const res = await fetchWithTimeout(buildBackendUrl('/api/hevy/refresh'), {
     method: 'POST',
     headers: mergeAnalyticsHeaders({
@@ -307,11 +310,14 @@ export const hevyBackendRefresh = async (
 
   if (!res.ok) return throwBackendError(res);
   const data = (await res.json()) as BackendLoginResponse;
-  
+
   if (data.auth_token) {
-    browserCache.setCache(cacheKey, data);
+    // A successful refresh minting a new session: drop cached account/sets
+    // so the refetch that follows is fresh (see hevyBackendLogin).
+    browserCache.clearCacheByPrefix('hevySets');
+    browserCache.clearCacheByPrefix('hevyAccount');
   }
-  
+
   return data;
 };
 

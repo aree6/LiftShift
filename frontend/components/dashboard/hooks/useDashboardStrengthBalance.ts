@@ -37,7 +37,7 @@ export const useDashboardStrengthBalance = ({
   const { results, items, tldr } = useMemo(() => {
     if (!assetsMap || filteredData.length === 0) return { results: [], items: null, tldr: null };
 
-    const cacheKey = createCacheKey('strengthBalance', filterCacheKey);
+    const cacheKey = createCacheKey('strengthBalance', filterCacheKey, String(effectiveNow.getTime()));
 
     const allResults = computationCache.getOrCompute<StrengthBalancePairResult[]>(
       cacheKey,

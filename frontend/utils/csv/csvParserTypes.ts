@@ -66,8 +66,17 @@ export interface TransformStats {
   representativeMatches: number;
 }
 
+export interface FieldLookupEntry {
+  header: string;
+  match: FieldMatch;
+}
+
+/** Field target -> first mapped CSV column. Built once per parse so transformRow is O(1) per field. */
+export type FieldLookup = Partial<Record<SemanticField, FieldLookupEntry>>;
+
 export interface TransformContext {
   fieldMappings: Map<string, FieldMatch>;
+  fieldLookup: FieldLookup;
   options: ParseOptions;
   stats: TransformStats;
 }

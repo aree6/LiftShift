@@ -6,7 +6,7 @@ import { getExerciseStats } from '../analysis/core';
 import { buildHistorySessions } from '../../components/historyView/utils';
 import { calculateStreakInfo, calculatePRInsights } from '../analysis/insights';
 import { computeWeeklySetsDashboardData } from '../muscle/analytics';
-import { getMuscleVolumeTimeSeries } from '../muscle/analytics';
+import { getMuscleVolumeTimeSeries, getMuscleVolumeTimeSeriesDetailed } from '../muscle/analytics';
 import type { WeeklySetsWindow, WeeklySetsGrouping } from '../muscle/analytics';
 
 /**
@@ -73,7 +73,7 @@ export const prefetchMuscleData = (
   try {
     // Prefetch weekly sets for muscles mode (30d window is default)
     computationCache.getOrCompute(
-      muscleCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier),
+      muscleCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier, effectiveNow.getTime()),
       data,
       () => computeWeeklySetsDashboardData(data, assetsMap, effectiveNow, '30d', 'muscles', secondarySetMultiplier),
       { ttl: PREFETCH_TTL }
@@ -81,7 +81,7 @@ export const prefetchMuscleData = (
 
     // Prefetch weekly sets for groups mode
     computationCache.getOrCompute(
-      muscleCacheKeys.weeklySets(filterCacheKey, '30d', 'groups', secondarySetMultiplier),
+      muscleCacheKeys.weeklySets(filterCacheKey, '30d', 'groups', secondarySetMultiplier, effectiveNow.getTime()),
       data,
       () => computeWeeklySetsDashboardData(data, assetsMap, effectiveNow, '30d', 'groups', secondarySetMultiplier),
       { ttl: PREFETCH_TTL }
@@ -95,11 +95,13 @@ export const prefetchMuscleData = (
       { ttl: PREFETCH_TTL }
     );
 
-    // Prefetch muscle series for muscles
+    // Prefetch detailed muscle series for the per-muscle trend chart.
+    // Must match dashboard's getMuscleVolumeTimeSeriesDetailed: writing group
+    // data under the muscles cache key poisoned the detailed chart for 10min.
     computationCache.getOrCompute(
       muscleCacheKeys.muscleSeries(filterCacheKey, 'muscles', secondarySetMultiplier),
       data,
-      () => getMuscleVolumeTimeSeries(data, assetsMap, 'weekly', secondarySetMultiplier),
+      () => getMuscleVolumeTimeSeriesDetailed(data, assetsMap, 'weekly', secondarySetMultiplier),
       { ttl: PREFETCH_TTL }
     );
   } catch (e) {
@@ -141,7 +143,7 @@ export const prefetchFlexData = (
   try {
     // Prefetch streak info (canonical key so History→Flex navigation hits)
     computationCache.getOrCompute(
-      flexCacheKeys.streakInfo(filterCacheKey),
+      flexCacheKeys.streakInfo(filterCacheKey, effectiveNow.getTime()),
       data,
       () => calculateStreakInfo(data, effectiveNow),
       { ttl: PREFETCH_TTL }
@@ -149,7 +151,7 @@ export const prefetchFlexData = (
 
     // Prefetch PR insights (canonical key)
     computationCache.getOrCompute(
-      flexCacheKeys.prInsights(filterCacheKey),
+      flexCacheKeys.prInsights(filterCacheKey, effectiveNow.getTime()),
       data,
       () => calculatePRInsights(data, effectiveNow),
       { ttl: PREFETCH_TTL }

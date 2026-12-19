@@ -5,7 +5,7 @@ import { ThemeMode } from '../../../utils/storage/localStorage';
 import { Tooltip, useTooltip } from '../../ui/Tooltip';
 import { AiAnalyzeModalView } from './AiAnalyzeModalView';
 import { useAiAnalyzeState } from './useAiAnalyzeState';
-import { useAppPreferences } from '../../../hooks/app';
+import { useBackgroundChoices } from '../../../hooks/app';
 
 export interface AIAnalyzeModalProps {
   isOpen: boolean;
@@ -27,7 +27,7 @@ export const AIAnalyzeModal: React.FC<AIAnalyzeModalProps> = ({
   themeMode,
 }) => {
   const isLightTheme = themeMode === 'light';
-  const { darkBgChoice, lightBgChoice } = useAppPreferences();
+  const { darkBgChoice, lightBgChoice } = useBackgroundChoices();
   const { tooltip, showTooltip, hideTooltip } = useTooltip();
 
   const {

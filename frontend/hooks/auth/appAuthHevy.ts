@@ -30,6 +30,7 @@ import {
   isLoginInFlight,
   errorStageOf,
 } from '../../utils/api/hevyBackend';
+import { browserCache } from '../../utils/storage/browserCache';
 import { identifyPersonalRecords } from '../../utils/analysis/core';
 import { hydrateBackendWorkoutSetsWithSource } from '../../app/auth/hydrateBackendWorkoutSets';
 import { reportHistoryTruncation } from '../../app/state/historyTruncation';
@@ -49,6 +50,9 @@ const normalizeAccount = (value: string): string => value.trim().toLowerCase();
 export const runHevySyncSaved = (deps: AppAuthHandlersDeps): void => {
   const savedProKey = getHevyProApiKey();
   if (savedProKey) {
+    // Explicit "sync saved" must fetch fresh sets, not serve the other
+    // session's 15-minute browser cache (normal/startup reads still cache).
+    browserCache.clearCacheByPrefix('hevyPro');
     deps.setHevyLoginError(null);
     deps.setLoadingKind('hevy');
     deps.setIsAnalyzing(true);
@@ -87,6 +91,10 @@ export const runHevySyncSaved = (deps: AppAuthHandlersDeps): void => {
   if (!token) return;
 
   if (deps.isAnalyzing) return;
+
+  // Explicit sync: drop cached account/sets so the fetch below is fresh.
+  browserCache.clearCacheByPrefix('hevySets');
+  browserCache.clearCacheByPrefix('hevyAccount');
 
   deps.setHevyLoginError(null);
   deps.setLoadingKind('hevy');
@@ -210,6 +218,9 @@ export const runHevyApiKeyLogin = (deps: AppAuthHandlersDeps, apiKey: string): v
 
   trackEvent('hevy_sync_start', { method: 'pro_api_key' });
 
+  // Manual API-key login: never serve sets cached under a previous key/session.
+  browserCache.clearCacheByPrefix('hevyPro');
+
   deps.setHevyLoginError(null);
   deps.setLoadingKind('hevy');
   deps.setIsAnalyzing(true);
@@ -253,6 +264,11 @@ export const runHevyLogin = (deps: AppAuthHandlersDeps, emailOrUsername: string,
   // B2: ignore duplicate submits for an account with a login already pending.
   const accountKey = normalizeAccount(emailOrUsername);
   if (pendingCredentialLogins.has(accountKey)) return;
+  // Cross-tab/reload guard: a /login for this account is already in flight in
+  // another tab (localStorage marker in hevyBackend.ts) — starting another
+  // would only burn the shared 5/min login bucket. The other tab's login (or
+  // the startup auto-reload after it lands) owns the result; stay silent.
+  if (isLoginInFlight(emailOrUsername)) return;
   pendingCredentialLogins.add(accountKey);
 
   trackEvent('hevy_sync_start', { method: 'credentials' });
@@ -270,7 +286,15 @@ export const runHevyLogin = (deps: AppAuthHandlersDeps, emailOrUsername: string,
 
   const authPromise = canReuseRefreshForThisAccount
     ? hevyBackendRefresh(getHevyAuthToken(), getHevyRefreshToken() as string, trimmed)
-        .catch(() => hevyBackendLogin(emailOrUsername, password))
+        .catch((refreshErr) => {
+          // Only a rejected refresh token (401) earns a credential re-login;
+          // any other refresh failure (network, 5xx, timeout) surfaces as the
+          // login error instead of silently spending a /login attempt.
+          if ((refreshErr as any)?.statusCode === 401) {
+            return hevyBackendLogin(emailOrUsername, password);
+          }
+          throw refreshErr;
+        })
     : hevyBackendLogin(emailOrUsername, password);
 
   authPromise

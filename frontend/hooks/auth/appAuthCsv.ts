@@ -2,7 +2,7 @@ import { WeightUnit } from '../../utils/storage/localStorage';
 import type { DataSourceChoice } from '../../utils/storage/dataSourceStorage';
 import { addCombinedDataSource, saveLastCsvPlatform, saveLastLoginMethod, saveSetupComplete } from '../../utils/storage/dataSourceStorage';
 import { getHevyUsernameOrEmail } from '../../utils/storage/hevyCredentialsStorage';
-import { saveCSVData } from '../../utils/storage/localStorage';
+import { clearCSVData, saveCSVData } from '../../utils/storage/localStorage';
 import { clearHistoryTruncation } from '../../app/state/historyTruncation';
 import { identifyPersonalRecords } from '../../utils/analysis/core';
 import { getErrorMessage } from '../../app/ui';
@@ -65,6 +65,17 @@ export const runCsvImport = (
 
       parsePromise
         .then((result: ParseWorkoutCsvResult) => {
+          // Persist BEFORE updating app state: if the compressed write fails
+          // (quota), setup must not be marked complete and the dashboard must
+          // not switch to data a reload would lose. Clear any stale CSV so
+          // the next startup can't resurrect the previous import either.
+          if (!saveCSVData(text)) {
+            clearCSVData();
+            trackEvent('csv_import_error', { platform });
+            deps.setCsvImportError('Could not save your CSV — your browser storage is full. Free up space and try again.');
+            return;
+          }
+
           const enriched = identifyPersonalRecords(result.sets);
           const sourced = enriched.map((s) => ({ ...s, source: platform }));
           trackEvent('csv_import_success', {
@@ -80,7 +91,6 @@ export const runCsvImport = (
 
           deps.setParsedData(sourced);
           clearHistoryTruncation();
-          saveCSVData(text);
           saveLastCsvPlatform(platform);
           saveLastLoginMethod(
             platform,

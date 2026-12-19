@@ -212,20 +212,30 @@ export default defineConfig(({ mode }) => {
       sourcemap: false,
       rolldownOptions: {
         output: {
-          // Code splitting for better caching (Vike requires manualChunks to be a function)
-          manualChunks: (id: string) => {
-            if (!id.includes('node_modules')) return;
-            if (id.includes('/recharts/')) return 'vendor-charts';
-            if (id.includes('/date-fns/') || id.includes('/lucide-react/')) return 'vendor-utils';
-            // Motion (toast/overlay/shell animations) + papaparse (CSV parse)
-            // in their own chunks for granular caching.
-            if (id.includes('/motion/') || id.includes('/framer-motion/')) return 'vendor-motion';
-            if (id.includes('/papaparse/')) return 'vendor-csv';
-            // Let Vite/Rollup decide chunking for React core packages to avoid circular chunk imports.
-            return;
-          }
-        }
-      }
+          // Code splitting for better caching. Rolldown wraps manualChunks in
+          // a group with includeDependenciesRecursively: true, which merges a
+          // chunk's dependencies into it — that made vendor-charts absorb React
+          // (loaded by every page, including landing). Explicit groups with
+          // includeDependenciesRecursively: false keep React in its own chunk.
+          codeSplitting: {
+            includeDependenciesRecursively: false,
+            groups: [
+              // The app ships one stylesheet (tailwind.css). Keeping it in a
+              // stable named group makes client and SSR builds emit the same
+              // asset name (they otherwise name it after whichever split chunk
+              // imported it, leaving a duplicate stylesheet in dist/client).
+              { name: 'tailwind', test: /tailwind\.css$/, priority: 30 },
+              { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },
+              { name: 'vendor-charts', test: /node_modules[\\/]recharts[\\/]/, priority: 10 },
+              { name: 'vendor-utils', test: /node_modules[\\/](date-fns|lucide-react)[\\/]/, priority: 10 },
+              // Motion (toast/overlay/shell animations) + papaparse (CSV parse)
+              // in their own chunks for granular caching.
+              { name: 'vendor-motion', test: /node_modules[\\/](motion|framer-motion)[\\/]/, priority: 10 },
+              { name: 'vendor-csv', test: /node_modules[\\/]papaparse[\\/]/, priority: 10 },
+            ],
+          },
+        },
+      },
     }
   };
 });

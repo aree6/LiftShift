@@ -34,7 +34,7 @@ interface HistorySetRowProps {
   onClearTooltip: () => void;
 }
 
-export const HistorySetRow: React.FC<HistorySetRowProps> = ({
+export const HistorySetRow: React.FC<HistorySetRowProps> = React.memo(function HistorySetRow({
   set,
   setIndex,
   weightUnit,
@@ -47,7 +47,7 @@ export const HistorySetRow: React.FC<HistorySetRowProps> = ({
   onTooltipToggle,
   onMouseEnter,
   onClearTooltip,
-}) => {
+}) {
   const setConfig = getSetTypeConfig(set);
   const isLowerWeightBetter = getLoadProgressionDirection(set.exercise_title) === 'lower';
 
@@ -204,4 +204,4 @@ export const HistorySetRow: React.FC<HistorySetRowProps> = ({
       </div>
     </div>
   );
-};
+});

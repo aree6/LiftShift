@@ -6,6 +6,7 @@ import { SupportLinks } from '../layout/SupportLinks';
 import { ThemeToggleButton } from '../theme/ThemeToggleButton';
 import type { OnboardingFlow } from '../../app/onboarding/types';
 import { clearCSVData } from '../../utils/storage/localStorage';
+import { saveSetupComplete } from '../../utils/storage/dataSourceStorage';
 import { clearHistoryTruncation } from '../../app/state/historyTruncation';
 import { SEMI_FANCY_FONT } from '../../utils/ui/uiConstants';
 
@@ -44,6 +45,10 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
     localStorage.removeItem(DEMO_MODE_KEY);
     clearCSVData();
     clearHistoryTruncation();
+    // Demo load marks setup complete; clear it on exit so a reload goes
+    // straight to the landing page instead of flashing the dashboard shell
+    // until startup auto-load discovers the cleared CSV.
+    saveSetupComplete(false);
     onSetOnboarding({ intent: 'update', step: 'platform' });
   };
   const isPendingFor = (tab: Tab): boolean => isTabPending && pendingTab === tab;
@@ -260,25 +265,28 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
             <span className="font-medium text-[7px] sm:text-xs scale-150 sm:scale-100 ">Flex</span>
           </button>
 
-          <button
-            onClick={onToggleCalendarOpen}
-            className={`sm:hidden w-full h-full relative flex flex-col items-center justify-center px-2 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer ${
-              hasActiveCalendarFilter
-                ? 'bg-white/10 border border-yellow-500/50 text-white shadow-sm'
-                : 'bg-black/20 hover:bg-black/60 text-slate-200'
-            }`}
-            title="Calendar"
-            aria-label="Calendar"
-          >
-            {calendarOpen ? (
-              <Pencil className="w-5 h-5" />
-            ) : hasActiveCalendarFilter ? (
-              <Pencil className="w-5 h-5" />
-            ) : (
-              <Calendar className="w-5 h-5" />
-            )}
+          <div className="sm:hidden relative w-full h-full">
+            <button
+              type="button"
+              onClick={onToggleCalendarOpen}
+              className={`w-full h-full relative flex flex-col items-center justify-center px-2 py-1.5 rounded-lg transition-colors duration-200 cursor-pointer ${
+                hasActiveCalendarFilter
+                  ? 'bg-white/10 border border-yellow-500/50 text-white shadow-sm'
+                  : 'bg-black/20 hover:bg-black/60 text-slate-200'
+              }`}
+              title="Calendar"
+              aria-label="Calendar"
+            >
+              {calendarOpen ? (
+                <Pencil className="w-5 h-5" />
+              ) : hasActiveCalendarFilter ? (
+                <Pencil className="w-5 h-5" />
+              ) : (
+                <Calendar className="w-5 h-5" />
+              )}
 
-            <span className="text-[11px] sm:text-xs font-semibold leading-none mt-1">Calendar</span>
+              <span className="text-[11px] sm:text-xs font-semibold leading-none mt-1">Calendar</span>
+            </button>
 
             {hasActiveCalendarFilter && !calendarOpen ? (
               <button
@@ -294,7 +302,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
                 <X className="w-3 h-3" />
               </button>
             ) : null}
-          </button>
+          </div>
         </nav>
       </div>
     </header>

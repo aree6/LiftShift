@@ -5,6 +5,7 @@ import { warmRecaptchaSession } from '../hevyRecaptcha';
 import { mapHevyWorkoutsToWorkoutSets } from '../mapToWorkoutSets';
 import { getClientIP, getCountryFromIP } from '../geoLocation';
 import { publicErrorMessage } from '../safeError';
+import { createCloseAbort } from '../abortSignal';
 
 const formatDuration = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
@@ -32,6 +33,15 @@ const withTimeout = <T>(promise: Promise<T>, ms: number, message: string, status
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 };
 
+const throwIfRequestAborted = (signal: AbortSignal): void => {
+  if (signal.aborted) {
+    const err = new Error('Request aborted');
+    err.name = 'AbortError';
+    (err as any).statusCode = 499;
+    throw err;
+  }
+};
+
 export const createHevyRouter = (opts: {
   loginLimiter: express.RequestHandler;
   requireAuthTokenHeader: (req: express.Request) => string;
@@ -56,13 +66,25 @@ export const createHevyRouter = (opts: {
       // instead of holding the single slot for later logins (H3). The 504 the
       // user sees is byte-identical to before.
       const loginAbort = new AbortController();
-      const data = await withTimeout(
-        hevyLogin(emailOrUsername, password, { signal: loginAbort.signal }),
-        LOGIN_ROUTE_TIMEOUT_MS,
-        'Login verification timed out. Please try again.',
-        504,
-        () => loginAbort.abort(),
-      );
+      // A client disconnect must free the single recaptcha slot immediately,
+      // not at the 120s route timeout. The timeout race above aborts the same
+      // controller, so both paths share one signal.
+      const onClientClose = (): void => {
+        if (!res.writableEnded) loginAbort.abort();
+      };
+      res.once('close', onClientClose);
+      let data: Awaited<ReturnType<typeof hevyLogin>>;
+      try {
+        data = await withTimeout(
+          hevyLogin(emailOrUsername, password, { signal: loginAbort.signal }),
+          LOGIN_ROUTE_TIMEOUT_MS,
+          'Login verification timed out. Please try again.',
+          504,
+          () => loginAbort.abort(),
+        );
+      } finally {
+        res.removeListener('close', onClientClose);
+      }
       const loginDurationMs = Date.now() - startedAt;
       
       res.json({
@@ -89,6 +111,9 @@ export const createHevyRouter = (opts: {
         }
       })();
     } catch (err) {
+      // Client already gone: work was aborted via the close listener; there
+      // is nobody to answer, and writing to a destroyed socket only errors.
+      if (res.writableEnded || (res as any).destroyed) return;
       const status = (err as any).statusCode ?? 500;
       const message = (err as Error).message || 'Login failed';
       const loginDurationMs = Date.now() - startedAt;
@@ -166,8 +191,9 @@ export const createHevyRouter = (opts: {
       return res.status(400).json({ error: 'Missing refresh_token' });
     }
 
+    const closeAbort = createCloseAbort(res);
     try {
-      const data = await hevyRefreshToken(refreshToken, authToken || undefined);
+      const data = await hevyRefreshToken(refreshToken, authToken || undefined, { signal: closeAbort.signal });
       const refreshDurationMs = Date.now() - startedAt;
       
       res.json({
@@ -194,6 +220,7 @@ export const createHevyRouter = (opts: {
         }
       })();
     } catch (err) {
+      if (res.writableEnded || (res as any).destroyed) return;
       const status = (err as any).statusCode ?? 500;
       const message = (err as Error).message || 'Refresh failed';
       const refreshDurationMs = Date.now() - startedAt;
@@ -202,6 +229,8 @@ export const createHevyRouter = (opts: {
         return res.status(401).json({ error: message });
       }
       res.status(status).json({ error: publicErrorMessage(status, message, 'Refresh failed') });
+    } finally {
+      closeAbort.cleanup();
     }
   });
 
@@ -245,6 +274,7 @@ export const createHevyRouter = (opts: {
       return res.status(400).json({ error: 'Invalid maxPages' });
     }
 
+    const closeAbort = createCloseAbort(res);
     try {
       const token = requireAuthTokenHeader(req);
       // Bind the key to the credential: the username alone is not enough —
@@ -260,13 +290,14 @@ export const createHevyRouter = (opts: {
       const SETS_MAX_PAGES = 500;
       const SETS_PAGE_CONCURRENCY = 4;
 
-      const { workouts, sets, truncated } = await getCachedResponse(cacheKey, async () => {
+      const { workoutCount, sets, truncated } = await getCachedResponse(cacheKey, async () => {
         const allWorkouts = [] as any[];
         let offset = 0;
         let page = 0;
         let truncated = false;
 
         while (true) {
+          throwIfRequestAborted(closeAbort.signal);
           if (maxPages != null && page >= maxPages) break;
           if (page >= SETS_MAX_PAGES) {
             truncated = true;
@@ -285,13 +316,13 @@ export const createHevyRouter = (opts: {
 
           const results = await Promise.all(
             batch.map((batchOffset) =>
-              hevyGetWorkoutsPaged(token, { username, offset: batchOffset, limit: SETS_PAGE_SIZE }),
+              hevyGetWorkoutsPaged(token, { username, offset: batchOffset, limit: SETS_PAGE_SIZE, signal: closeAbort.signal }),
             ),
           );
 
           let stopped = false;
           for (const data of results) {
-            const workouts = data.workouts ?? [];
+            const workouts = data.workouts;
             if (workouts.length === 0) {
               stopped = true;
               break;
@@ -304,7 +335,7 @@ export const createHevyRouter = (opts: {
         }
 
         const sets = mapHevyWorkoutsToWorkoutSets(allWorkouts);
-        return { workouts: allWorkouts, sets, truncated };
+        return { workoutCount: allWorkouts.length, sets, truncated };
       });
       
       const setsDurationMs = Date.now() - startedAt;
@@ -325,12 +356,15 @@ export const createHevyRouter = (opts: {
         }
       })();
       
-      res.json({ sets, meta: { workouts: workouts.length, truncated }, username, _timing: { setsMs: setsDurationMs } });
+      res.json({ sets, meta: { workouts: workoutCount, truncated }, username, _timing: { setsMs: setsDurationMs } });
     } catch (err) {
+      if (res.writableEnded || (res as any).destroyed) return;
       const status = (err as any).statusCode ?? 500;
       const message = (err as Error).message || 'Failed to fetch sets';
       console.error(`👤 ${username} ❌ Sets failed: ${message}`);
       res.status(status).json({ error: publicErrorMessage(status, message, 'Failed to fetch sets') });
+    } finally {
+      closeAbort.cleanup();
     }
   });
 

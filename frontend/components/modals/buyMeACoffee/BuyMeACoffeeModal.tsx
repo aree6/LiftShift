@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { assetPath } from '../../../constants';
 
@@ -41,7 +42,13 @@ export const BuyMeACoffeeModal: React.FC<BuyMeACoffeeModalProps> = ({ isOpen, on
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm overflow-y-auto overscroll-contain">
+    <motion.div
+      initial={{ opacity: 0, scale: 0.97 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.97 }}
+      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+      className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm overflow-y-auto overscroll-contain"
+    >
       <div className="min-h-full w-full px-3 sm:px-6 py-8 flex items-center justify-center">
         <div className="w-full max-w-lg mx-auto">
           <div className="relative bg-white border border-gray-200 rounded-xl overflow-hidden shadow-lg">
@@ -97,6 +104,6 @@ export const BuyMeACoffeeModal: React.FC<BuyMeACoffeeModalProps> = ({ isOpen, on
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 };

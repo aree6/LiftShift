@@ -1,5 +1,5 @@
 import { mergeAnalyticsHeaders } from '../integrations/analyticsClientId';
-import { buildBackendUrl, parseError, type BackendSetsResponse } from './common';
+import { buildBackendUrl, fetchWithTimeout, parseError, type BackendSetsResponse } from './common';
 import { browserCache } from '../storage/browserCache';
 import { getWeightUnit } from '../storage/localStorage';
 
@@ -8,7 +8,7 @@ export interface BackendLyfatLoginResponse {
 }
 
 export const lyfatBackendValidateApiKey = async (apiKey: string): Promise<boolean> => {
-  const res = await fetch(buildBackendUrl('/api/lyfta/validate'), {
+  const res = await fetchWithTimeout(buildBackendUrl('/api/lyfta/validate'), {
     method: 'POST',
     headers: mergeAnalyticsHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({ apiKey }),
@@ -32,13 +32,18 @@ export const lyfatBackendGetSets = async <TSet>(apiKey: string): Promise<Backend
     return cached;
   }
 
-  const res = await fetch(buildBackendUrl('/api/lyfta/sets'), {
+  const res = await fetchWithTimeout(buildBackendUrl('/api/lyfta/sets'), {
     method: 'POST',
     headers: mergeAnalyticsHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({ apiKey, weightUnit }),
   });
 
-  if (!res.ok) throw new Error(await parseError(res));
+  if (!res.ok) {
+    const message = await parseError(res);
+    const err = new Error(message);
+    (err as any).statusCode = res.status;
+    throw err;
+  }
   const data = (await res.json()) as BackendSetsResponse<TSet>;
   browserCache.setCache(cacheKey, data);
   return data;

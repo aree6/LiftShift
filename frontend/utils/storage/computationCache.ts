@@ -17,42 +17,26 @@ class ComputationCache {
   private cache = new Map<string, CacheEntry<unknown>>();
   private maxAge = 5 * 60 * 1000; // 5 minutes default TTL
   private maxSize = 50; // Maximum cache entries
+  // Identity ids for array datasets. Data arrays in the app are replaced (not
+  // mutated) when data/filters change, so identity is a complete, O(1)
+  // invalidation fingerprint — unlike sampling fields, which missed DailySummary
+  // volume/set changes and edits outside 8 sampled rows. WeakMap lets old arrays GC.
+  private arrayIds = new WeakMap<object, number>();
+  private nextArrayId = 1;
 
   /**
-   * Generate a simple hash from data for cache invalidation
+   * Generate a cache fingerprint from data for invalidation.
    */
   private hashData(data: unknown): string {
     if (data === null || data === undefined) return 'null';
     
     if (Array.isArray(data)) {
-      // For arrays, use length + edge/middle timestamps + a light sample checksum.
-      // Includes a middle sample and title-length folding so middle-edits and
-      // same-length swaps can't collide (old hash only saw 5 edge samples).
-      const len = data.length;
-      if (len === 0) return 'empty';
-
-      const first = data[0];
-      const last = data[len - 1];
-      const mid = data[len >> 1];
-      const firstTs = first?.parsedDate?.getTime?.() ?? first?.timestamp ?? 0;
-      const lastTs = last?.parsedDate?.getTime?.() ?? last?.timestamp ?? 0;
-      const midTs = mid?.parsedDate?.getTime?.() ?? mid?.timestamp ?? 0;
-
-      const sampleCount = Math.min(8, len);
-      let sampleSum = 0;
-      let titleLenSum = 0;
-      for (let i = 0; i < sampleCount; i++) {
-        const idx = Math.floor((i * (len - 1)) / Math.max(sampleCount - 1, 1));
-        const item = data[idx] as any;
-        const ts = item?.parsedDate?.getTime?.() ?? item?.timestamp ?? 0;
-        const weight = item?.weight_kg ?? 0;
-        const reps = item?.reps ?? 0;
-        sampleSum += (Number(ts) || 0) + (Number(weight) || 0) * 10 + (Number(reps) || 0);
-        const title = item?.exercise_title;
-        titleLenSum += (typeof title === 'string' ? title.length : 0) * (i + 1);
+      let id = this.arrayIds.get(data);
+      if (id === undefined) {
+        id = this.nextArrayId++;
+        this.arrayIds.set(data, id);
       }
-
-      return `arr:${len}:${firstTs}:${midTs}:${lastTs}:${Math.round(sampleSum)}:${titleLenSum}`;
+      return `arr:${data.length}:${id}`;
     }
     
     if (typeof data === 'object') {
@@ -199,7 +183,7 @@ export function getCachedValue<T>(
   
   return computationCache.getOrCompute(
     `${key}:${depsHash}`,
-    deps,
+    depsHash,
     computeFn,
     { ttl }
   );

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getThemeMode, saveThemeMode, ThemeMode } from '../../utils/storage/localStorage';
 import { setContext, trackEvent } from '../../utils/integrations/analytics';
 
@@ -38,10 +38,16 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     root.style.colorScheme = mode === 'light' ? 'light' : 'dark';
   }, [mode]);
 
+  const trackedModeRef = useRef(mode);
+
   useEffect(() => {
     saveThemeMode(mode);
     setContext({ theme_mode: mode });
-    trackEvent('theme_change', { theme_mode: mode });
+    // Only track actual user changes; the initial mount just persists context.
+    if (trackedModeRef.current !== mode) {
+      trackedModeRef.current = mode;
+      trackEvent('theme_change', { theme_mode: mode });
+    }
   }, [mode]);
 
   const value = useMemo<ThemeContextValue>(() => ({ mode, setMode, cycleMode }), [mode, setMode, cycleMode]);

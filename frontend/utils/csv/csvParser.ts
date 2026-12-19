@@ -4,7 +4,7 @@ import type { WeightUnit } from '../storage/localStorage';
 import type { FieldMatch, ParseOptions, ParseResult, Row, TransformContext } from './csvParserTypes';
 import { detectFieldMappings } from './csvSemanticDetection';
 import { guessDelimiter } from './csvParserUtils';
-import { calculateSetIndices, inferWorkoutTitles, transformRow } from './csvRowTransform';
+import { calculateSetIndices, createFieldLookup, inferWorkoutTitles, transformRow } from './csvRowTransform';
 import type { WorkoutSet } from '../../types';
 
 export type { ParseOptions, ParseResult } from './csvParserTypes';
@@ -53,7 +53,7 @@ export const parseWorkoutCSV = (csvContent: string, options: ParseOptions): Pars
   }
 
   const stats = { unmatched: new Set<string>(), fuzzyMatches: 0, representativeMatches: 0 };
-  const context: TransformContext = { fieldMappings, options, stats };
+  const context: TransformContext = { fieldMappings, fieldLookup: createFieldLookup(fieldMappings), options, stats };
 
   const sets = rawRows.map((row) => transformRow(row, context)).filter((s): s is WorkoutSet => s !== null);
 
@@ -233,7 +233,7 @@ export const parseWorkoutCSVAsync = async (csvContent: string, options: ParseOpt
         return false;
       }
 
-      context = { fieldMappings, options, stats };
+      context = { fieldMappings, fieldLookup: createFieldLookup(fieldMappings), options, stats };
       return true;
     };
 

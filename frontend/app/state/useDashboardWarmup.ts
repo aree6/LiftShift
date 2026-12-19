@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { WorkoutSet } from '../../types';
-import type { WeightUnit } from '../../utils/storage/localStorage';
+import type { ExerciseTrendMode, WeightUnit } from '../../utils/storage/localStorage';
 import { getDailySummaries, getExerciseStats } from '../../utils/analysis/core';
 import { calculateDashboardInsights, detectPlateaus } from '../../utils/analysis/insights';
 import { computeWeeklySetsDashboardData } from '../../utils/muscle/analytics';
@@ -20,6 +20,9 @@ interface DashboardWarmupArgs {
   effectiveNow: Date;
   weightUnit: WeightUnit;
   secondarySetMultiplier: number;
+  exerciseTrendMode?: ExerciseTrendMode;
+  /** Warm only when the dashboard is the active view (defaults true). */
+  enabled?: boolean;
 }
 
 /**
@@ -47,6 +50,8 @@ export function useDashboardWarmup({
   effectiveNow,
   weightUnit,
   secondarySetMultiplier,
+  exerciseTrendMode = 'reactive',
+  enabled = true,
 }: DashboardWarmupArgs): boolean {
   const [isWarming, setIsWarming] = useState(false);
   const warmedRef = useRef<{ key: string; data: WorkoutSet[] } | null>(null);
@@ -62,6 +67,7 @@ export function useDashboardWarmup({
   const effectiveNowTime = effectiveNow?.getTime() ?? 0;
 
   useEffect(() => {
+    if (!enabled) return;
     if (filteredData.length === 0) return;
     if (warmedRef.current?.key === filterCacheKey && warmedRef.current?.data === filteredData) return;
 
@@ -88,7 +94,7 @@ export function useDashboardWarmup({
 
       // 2. Overview / PRs / volume rollups (the single heaviest key).
       computationCache.getOrCompute(
-        dashboardCacheKeys.dashboardInsights(filterCacheKey),
+        dashboardCacheKeys.dashboardInsights(filterCacheKey, now.getTime()),
         filteredData,
         () => calculateDashboardInsights(filteredData, dailyData, now),
         { ttl: TTL },
@@ -98,9 +104,9 @@ export function useDashboardWarmup({
 
       // 3. Plateaus.
       computationCache.getOrCompute(
-        dashboardCacheKeys.plateauAnalysis(filterCacheKey),
+        dashboardCacheKeys.plateauAnalysis(filterCacheKey, weightUnit, exerciseTrendMode),
         filteredData,
-        () => detectPlateaus(filteredData, stats, weightUnit, 'reactive'),
+        () => detectPlateaus(filteredData, stats, weightUnit, exerciseTrendMode),
         { ttl: TTL },
       );
       await yieldToUI();
@@ -114,7 +120,7 @@ export function useDashboardWarmup({
       // 5. Weekly-sets heatmap. Both dashboard windows share the 30d/muscles
       // key at boot defaults, so one entry covers them.
       computationCache.getOrCompute(
-        dashboardCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier),
+        dashboardCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier, now.getTime()),
         filteredData,
         () =>
           computeWeeklySetsDashboardData(filteredData, assetsMap, now, '30d', 'muscles', secondarySetMultiplier),
@@ -177,7 +183,7 @@ export function useDashboardWarmup({
         setIsWarming(false);
       }
     };
-  }, [filteredData, filterCacheKey, effectiveNowTime, weightUnit, secondarySetMultiplier]);
+  }, [filteredData, filterCacheKey, effectiveNowTime, weightUnit, secondarySetMultiplier, exerciseTrendMode, enabled]);
 
   return isWarming;
 }

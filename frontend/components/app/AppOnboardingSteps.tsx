@@ -1,4 +1,6 @@
 import React from 'react';
+import { AnimatePresence } from 'motion/react';
+import { ModalSkeleton } from '../modals/ui/ModalSkeleton';
 import type { BodyMapGender } from '../bodyMap/BodyMap';
 import type { WeightUnit } from '../../utils/storage/localStorage';
 import type { OnboardingFlow } from '../../app/onboarding/types';
@@ -16,15 +18,21 @@ import {
   getHevyProApiKey,
   getLyftaApiKey,
 } from '../../utils/storage/hevyCredentialsStorage';
-import { OnboardingDemoStep } from './OnboardingDemoStep';
 import { clearHistoryTruncation } from '../../app/state/historyTruncation';
-import { AddSourcePickerModal } from './AddSourcePickerModal';
-import { UnifiedPlatformModal } from '../modals/platform/UnifiedPlatformModal';
+// Heavy modal flows are split out so the landing view doesn't download all
+// three onboarding screens (and body-map artwork) before the user picks one.
+import {
+  OnboardingDemoStep,
+  AddSourcePickerModal,
+  UnifiedPlatformModal,
+  preloadOnboardingModalComponents,
+} from '../modals/preloadableModals';
+
 
 type Platform = 'hevy' | 'strong' | 'lyfta' | 'other' | 'motra';
 
 interface AppOnboardingStepsProps {
-  onboarding: OnboardingFlow;
+  onboarding: OnboardingFlow | null;
   dataSource: Platform | null;
   hasDashboardData: boolean;
   bodyMapGender: BodyMapGender;
@@ -78,7 +86,7 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
   onLyfatSyncSaved,
 }) => {
   const closeForUpdate =
-    onboarding.intent === 'update'
+    onboarding?.intent === 'update'
       ? () => {
           clearCSVData();
           clearHistoryTruncation();
@@ -91,7 +99,7 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
     onSetHevyLoginError(null);
     onSetLyfatLoginError(null);
     onSetOnboarding({
-      intent: onboarding.intent,
+      intent: onboarding?.intent ?? 'initial',
       step: 'unified_modal',
       platform: source,
     });
@@ -102,7 +110,7 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
     onSetHevyLoginError(null);
     onSetLyfatLoginError(null);
     onSetOnboarding({
-      intent: onboarding.intent,
+      intent: onboarding?.intent ?? 'initial',
       step: 'unified_modal',
       platform: source,
     });
@@ -112,9 +120,38 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
     () => getPreferencesConfirmed(),
   );
 
-  if (onboarding.step === 'platform') {
-    return (
+
+
+  // Warm the onboarding step chunks during idle once the landing view is
+  // interactive, so the first platform/demo click opens without a network wait.
+  React.useEffect(() => {
+    if (onboarding?.step !== 'platform') return;
+    let cancelled = false;
+    let idleId: number | ReturnType<typeof setTimeout> | null = null;
+    const prefetch = () => {
+      if (cancelled) return;
+      void preloadOnboardingModalComponents();
+    };
+    const w = window as any;
+    if (typeof w.requestIdleCallback === 'function') {
+      idleId = w.requestIdleCallback(prefetch, { timeout: 300 });
+    } else {
+      idleId = window.setTimeout(prefetch, 200);
+    }
+    return () => {
+      cancelled = true;
+      if (idleId == null) return;
+      if (typeof w.cancelIdleCallback === 'function') w.cancelIdleCallback(idleId);
+      else clearTimeout(idleId as ReturnType<typeof setTimeout>);
+    };
+  }, [onboarding?.step]);
+
+  let stepContent: React.ReactNode = null;
+
+  if (onboarding?.step === 'platform') {
+    stepContent = (
       <LandingPage
+        key="platform"
         onSelectPlatform={handleSelectPlatform}
         onTryDemo={() => {
           onSetCsvImportError(null);
@@ -128,35 +165,33 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
         }}
       />
     );
-  }
-
-  if (onboarding.step === 'add_source_platform') {
-    return (
-      <AddSourcePickerModal
-        onSelectSource={handleSelectPlatformForCombine}
-        onClose={() => onSetOnboarding(null)}
-      />
+  } else if (onboarding?.step === 'add_source_platform') {
+    stepContent = (
+      <React.Suspense key="add_source_platform" fallback={<ModalSkeleton />}>
+        <AddSourcePickerModal
+          onSelectSource={handleSelectPlatformForCombine}
+          onClose={() => onSetOnboarding(null)}
+        />
+      </React.Suspense>
     );
-  }
-
-  if (onboarding.step === 'demo_prefs') {
-    return (
-      <OnboardingDemoStep
-        intent={onboarding.intent}
-        bodyMapGender={bodyMapGender}
-        weightUnit={weightUnit}
-        isAnalyzing={isAnalyzing}
-        onSetOnboarding={onSetOnboarding}
-        onSetBodyMapGender={onSetBodyMapGender}
-        onSetWeightUnit={onSetWeightUnit}
-        onSetCsvImportError={onSetCsvImportError}
-        onProcessFile={onProcessFile}
-        onClose={closeForUpdate}
-      />
+  } else if (onboarding?.step === 'demo_prefs') {
+    stepContent = (
+      <React.Suspense key="demo_prefs" fallback={<ModalSkeleton />}>
+        <OnboardingDemoStep
+          intent={onboarding.intent}
+          bodyMapGender={bodyMapGender}
+          weightUnit={weightUnit}
+          isAnalyzing={isAnalyzing}
+          onSetOnboarding={onSetOnboarding}
+          onSetBodyMapGender={onSetBodyMapGender}
+          onSetWeightUnit={onSetWeightUnit}
+          onSetCsvImportError={onSetCsvImportError}
+          onProcessFile={onProcessFile}
+          onClose={closeForUpdate}
+        />
+      </React.Suspense>
     );
-  }
-
-  if (onboarding.step === 'unified_modal') {
+  } else if (onboarding?.step === 'unified_modal') {
     const platform = (onboarding.platform || 'other') as Platform;
 
     const hasSavedHevySession =
@@ -173,55 +208,57 @@ export const AppOnboardingSteps: React.FC<AppOnboardingStepsProps> = ({
           ? hasSavedLyftaSession
           : false;
 
-    return (
-      <UnifiedPlatformModal
-        intent={onboarding.intent}
-        platform={platform}
-        onHevyLogin={onHevyLogin}
-        onHevyApiKeyLogin={onHevyApiKeyLogin}
-        hevyLoginError={hevyLoginError}
-        onSetHevyLoginError={onSetHevyLoginError}
-        onLyftaLogin={onLyfatLogin}
-        lyftaLoginError={lyfatLoginError}
-        onSetLyftaLoginError={onSetLyfatLoginError}
-        onProcessFile={onProcessFile}
-        csvImportError={csvImportError}
-        onSetCsvImportError={onSetCsvImportError}
-        preferencesConfirmed={preferencesConfirmed}
-        bodyMapGender={bodyMapGender}
-        weightUnit={weightUnit}
-        onSetBodyMapGender={onSetBodyMapGender}
-        onSetWeightUnit={onSetWeightUnit}
-        onSetPreferencesConfirmed={setPreferencesConfirmed}
-        hasSavedSession={hasSavedSession}
-        onSyncSaved={
-          platform === 'hevy'
-            ? onHevySyncSaved
-            : platform === 'lyfta'
-              ? onLyfatSyncSaved
-              : undefined
-        }
-        isAnalyzing={isAnalyzing}
-        onClearCache={hasDashboardData ? onClearCacheAndRestart : undefined}
-        onAddDataSource={
-          onboarding.backStep === 'add_source_platform'
-            ? undefined
-            : () =>
-                onSetOnboarding({
-                  intent: 'update',
-                  step: 'add_source_platform',
-                })
-        }
-        onBack={() =>
-          onSetOnboarding({
-            intent: onboarding.intent,
-            step: 'platform',
-          })
-        }
-        onClose={closeForUpdate}
-      />
+    stepContent = (
+      <React.Suspense key="unified_modal" fallback={<ModalSkeleton />}>
+        <UnifiedPlatformModal
+          intent={onboarding.intent}
+          platform={platform}
+          onHevyLogin={onHevyLogin}
+          onHevyApiKeyLogin={onHevyApiKeyLogin}
+          hevyLoginError={hevyLoginError}
+          onSetHevyLoginError={onSetHevyLoginError}
+          onLyftaLogin={onLyfatLogin}
+          lyftaLoginError={lyfatLoginError}
+          onSetLyftaLoginError={onSetLyfatLoginError}
+          onProcessFile={onProcessFile}
+          csvImportError={csvImportError}
+          onSetCsvImportError={onSetCsvImportError}
+          preferencesConfirmed={preferencesConfirmed || getPreferencesConfirmed()}
+          bodyMapGender={bodyMapGender}
+          weightUnit={weightUnit}
+          onSetBodyMapGender={onSetBodyMapGender}
+          onSetWeightUnit={onSetWeightUnit}
+          onSetPreferencesConfirmed={setPreferencesConfirmed}
+          hasSavedSession={hasSavedSession}
+          onSyncSaved={
+            platform === 'hevy'
+              ? onHevySyncSaved
+              : platform === 'lyfta'
+                ? onLyfatSyncSaved
+                : undefined
+          }
+          isAnalyzing={isAnalyzing}
+          onClearCache={hasDashboardData ? onClearCacheAndRestart : undefined}
+          onAddDataSource={
+            onboarding.backStep === 'add_source_platform'
+              ? undefined
+              : () =>
+                  onSetOnboarding({
+                    intent: 'update',
+                    step: 'add_source_platform',
+                  })
+          }
+          onBack={() =>
+            onSetOnboarding({
+              intent: onboarding.intent,
+              step: 'platform',
+            })
+          }
+          onClose={closeForUpdate}
+        />
+      </React.Suspense>
     );
   }
 
-  return null;
+  return <AnimatePresence>{stepContent}</AnimatePresence>;
 };

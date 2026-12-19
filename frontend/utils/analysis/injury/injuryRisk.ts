@@ -145,7 +145,11 @@ function toDateKey(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+const muscleIdsCache = new WeakMap<ExerciseAsset, MuscleId[]>();
+
 function resolveMuscleIds(asset: ExerciseAsset): MuscleId[] {
+  const cached = muscleIdsCache.get(asset);
+  if (cached) return cached;
   const contribs = getMuscleContributionsFromAsset(asset, false, { secondarySetMultiplier: 0.5 });
   const ids = new Set<MuscleId>();
   for (const c of contribs) {
@@ -155,7 +159,9 @@ function resolveMuscleIds(asset: ExerciseAsset): MuscleId[] {
       if (hid) ids.add(hid);
     }
   }
-  return Array.from(ids);
+  const result = Array.from(ids);
+  muscleIdsCache.set(asset, result);
+  return result;
 }
 
 // ============================================================================

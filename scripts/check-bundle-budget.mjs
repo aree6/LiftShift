@@ -8,10 +8,10 @@
  *
  * Usage: `npm run perf:budget` (run after `npm run build`).
  *
- * Budgets are set from the post-optimization baseline (Sep 2026):
- *   landing JS gzip: 430KB measured → budget 500KB
- *   all JS gzip:      988KB measured → budget 1100KB
- *   CSS gzip:          ~23KB measured → budget 35KB
+ * Budgets are set from the post-optimization baseline (Dec 2026):
+ *   landing JS gzip: 300KB measured → budget 332KB
+ *   all JS gzip:      994KB measured → budget 1025KB
+ *   CSS gzip:          ~23KB measured → budget 30KB
  * Tighten (never loosen) when the numbers improve.
  */
 import fs from 'node:fs';
@@ -24,9 +24,9 @@ const ROOT = path.resolve(__dirname, '..');
 const CLIENT = path.join(ROOT, 'dist', 'client');
 
 const BUDGETS = {
-  landingJsGzip: 500_000,
-  allJsGzip: 1_100_000,
-  cssGzip: 35_000,
+  landingJsGzip: 340_000,
+  allJsGzip: 1_050_000,
+  cssGzip: 30_000,
 };
 
 const gzipSize = (file) => zlib.gzipSync(fs.readFileSync(file)).length;

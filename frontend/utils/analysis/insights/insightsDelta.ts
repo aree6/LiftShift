@@ -1,4 +1,4 @@
-import { endOfDay, isWithinInterval, startOfDay, subDays } from 'date-fns';
+import { endOfDay, startOfDay, subDays } from 'date-fns';
 import { WorkoutSet } from '../../../types';
 import { formatDeltaPercentage, getDeltaFormatPreset } from '../../format/deltaFormat';
 import { getSessionKey } from '../../date/dateUtils';
@@ -23,17 +23,19 @@ export interface DeltaResult {
 }
 
 export const calculatePeriodStats = (data: WorkoutSet[], startDate: Date, endDate: Date): PeriodStats => {
-  const filtered = data.filter(s => {
-    if (!s.parsedDate) return false;
-    return isWithinInterval(s.parsedDate, { start: startDate, end: endDate });
-  });
-
+  const startMs = startDate.getTime();
+  const endMs = endDate.getTime();
   const sessions = new Set<string>();
   let totalVolume = 0;
   let totalPRs = 0;
   let totalSets = 0;
 
-  for (const set of filtered) {
+  for (const set of data) {
+    const d = set.parsedDate;
+    if (!d) continue;
+    const ts = d.getTime();
+    if (ts < startMs || ts > endMs) continue;
+
     const setWeight = getWeeklyVolumeSetWeight(set);
     if (setWeight <= 0) continue;
 

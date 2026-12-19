@@ -1,7 +1,7 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { DailySummary, ExerciseStats, WorkoutSet } from '../../../types';
 import type { BodyMapGender } from '../../bodyMap/BodyMap';
-import { getSmartFilterMode, TimeFilterMode, WeightUnit } from '../../../utils/storage/localStorage';
+import { getExerciseTrendMode, getSmartFilterMode, TimeFilterMode, WeightUnit, type ExerciseTrendMode } from '../../../utils/storage/localStorage';
 import { CHART_TOOLTIP_STYLE, CHART_COLORS, ANIMATION_KEYFRAMES } from '../../../utils/ui/uiConstants';
 import { getEffectiveNowFromWorkoutData, getSessionKey } from '../../../utils/date/dateUtils';
 import { getExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
@@ -48,6 +48,7 @@ interface DashboardProps {
   weightUnit?: WeightUnit;
   now?: Date;
   secondarySetMultiplier?: number;
+  exerciseTrendMode?: ExerciseTrendMode;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -65,8 +66,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
   weightUnit = 'kg' as WeightUnit,
   now,
   secondarySetMultiplier = 0.5,
+  exerciseTrendMode,
 }) => {
   const effectiveNow = useMemo(() => now ?? getEffectiveNowFromWorkoutData(parsedData), [now, parsedData]);
+  // Respect the user's trend mode preference across dashboard insights,
+  // plateaus and hypertrophy progress scoring (was hardcoded 'reactive').
+  const effectiveTrendMode = useMemo<ExerciseTrendMode>(
+    () => exerciseTrendMode ?? getExerciseTrendMode(),
+    [exerciseTrendMode]
+  );
 
   // For hypertrophy: use filteredData's max date so calendar filter is respected
   const hypertrophyEffectiveNow = useMemo(() => {
@@ -169,10 +177,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const exerciseTrendResults = useMemo(() => {
     const map = new Map<string, ExerciseTrendCoreResult>();
     for (const stat of exerciseStats) {
-      map.set(stat.name, analyzeExerciseTrendCore(stat, { trendMode: 'reactive' }));
+      map.set(stat.name, analyzeExerciseTrendCore(stat, { trendMode: effectiveTrendMode }));
     }
     return map;
-  }, [exerciseStats]);
+  }, [exerciseStats, effectiveTrendMode]);
 
   const totalSets = useMemo(() => {
     let count = 0;
@@ -183,7 +191,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }, [filteredData]);
 
   const dashboardInsights = useMemo(() => {
-    const cacheKey = dashboardCacheKeys.dashboardInsights(filterCacheKey);
+    const cacheKey = dashboardCacheKeys.dashboardInsights(filterCacheKey, effectiveNow.getTime());
     return computationCache.getOrCompute(
       cacheKey,
       filteredData,
@@ -210,6 +218,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     weightUnit,
     effectiveNow,
     filterCacheKey,
+    trendMode: effectiveTrendMode,
   });
 
   const { injuryRiskData } = useDashboardInjuryRisk({
@@ -218,6 +227,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     assetsLowerMap,
     effectiveNow,
     filterCacheKey,
+    secondarySetMultiplier,
   });
 
   const { strengthBalanceItems, strengthBalanceTldr, strengthBalanceResults } = useDashboardStrengthBalance({
@@ -338,10 +348,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const hypertrophyMuscleRatesMap30d = useMemo(() => {
     if (!assetsMap) return null;
     const result = computationCache.getOrCompute(
-      dashboardCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier),
-      parsedData,
+      dashboardCacheKeys.weeklySets(filterCacheKey, '30d', 'muscles', secondarySetMultiplier, hypertrophyEffectiveNow.getTime()),
+      filteredData,
       () => computeWeeklySetsDashboardData(
-        parsedData,
+        filteredData,
         assetsMap,
         hypertrophyEffectiveNow,
         '30d',
@@ -351,16 +361,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
       { ttl: 10 * 60 * 1000 }
     );
     return toMuscleVolumeMap(result.heatmap.volumes);
-  }, [assetsMap, parsedData, hypertrophyEffectiveNow, secondarySetMultiplier, filterCacheKey]);
+  }, [assetsMap, filteredData, hypertrophyEffectiveNow, secondarySetMultiplier, filterCacheKey]);
 
   const hypertrophyMuscleRatesMap = useMemo(() => {
     if (!assetsMap) return null;
     if (hypertrophyPeriod === '30d') return hypertrophyMuscleRatesMap30d;
     const result = computationCache.getOrCompute(
-      dashboardCacheKeys.weeklySets(filterCacheKey, hypertrophyPeriod, 'muscles', secondarySetMultiplier),
-      parsedData,
+      dashboardCacheKeys.weeklySets(filterCacheKey, hypertrophyPeriod, 'muscles', secondarySetMultiplier, hypertrophyEffectiveNow.getTime()),
+      filteredData,
       () => computeWeeklySetsDashboardData(
-        parsedData,
+        filteredData,
         assetsMap,
         hypertrophyEffectiveNow,
         hypertrophyPeriod,
@@ -370,37 +380,65 @@ export const Dashboard: React.FC<DashboardProps> = ({
       { ttl: 10 * 60 * 1000 }
     );
     return toMuscleVolumeMap(result.heatmap.volumes);
-  }, [assetsMap, parsedData, hypertrophyEffectiveNow, hypertrophyPeriod, secondarySetMultiplier, filterCacheKey, hypertrophyMuscleRatesMap30d]);
-
-  const hypertrophyData = useMemo(() => {
-    if (!parsedData.length || !assetsMap) return [];
-    return calculateHypertrophyScoresWithExerciseTrends(
-      exerciseStats,
-      hypertrophyMuscleRatesMap,
-      assetsMap,
-      trainingLevel,
-      hypertrophyPeriod,
-      hypertrophyEffectiveNow,
-      parsedData,
-      hypertrophyWindowStart,
-      exerciseTrendResults
-    );
-  }, [parsedData, assetsMap, exerciseStats, hypertrophyEffectiveNow, trainingLevel, hypertrophyPeriod, hypertrophyMuscleRatesMap, hypertrophyWindowStart, exerciseTrendResults]);
+  }, [assetsMap, filteredData, hypertrophyEffectiveNow, hypertrophyPeriod, secondarySetMultiplier, filterCacheKey, hypertrophyMuscleRatesMap30d]);
 
   const hypertrophyData30d = useMemo(() => {
-    if (!parsedData.length || !assetsMap || !hypertrophyMuscleRatesMap30d) return [];
-    return calculateHypertrophyScoresWithExerciseTrends(
-      exerciseStats,
-      hypertrophyMuscleRatesMap30d,
-      assetsMap,
-      trainingLevel,
+    if (!filteredData.length || !assetsMap || !hypertrophyMuscleRatesMap30d) return [];
+    const cacheKey = dashboardCacheKeys.hypertrophyScores(
+      filterCacheKey,
       '30d',
-      hypertrophyEffectiveNow,
-      parsedData,
-      hypertrophyWindowStart30d,
-      exerciseTrendResults
+      hypertrophyEffectiveNow.getTime(),
+      trainingLevel,
+      secondarySetMultiplier,
+      effectiveTrendMode
     );
-  }, [parsedData, assetsMap, exerciseStats, hypertrophyEffectiveNow, trainingLevel, hypertrophyMuscleRatesMap30d, hypertrophyWindowStart30d, exerciseTrendResults]);
+    return computationCache.getOrCompute(
+      cacheKey,
+      filteredData,
+      () => calculateHypertrophyScoresWithExerciseTrends(
+        exerciseStats,
+        hypertrophyMuscleRatesMap30d,
+        assetsMap,
+        trainingLevel,
+        '30d',
+        hypertrophyEffectiveNow,
+        filteredData,
+        hypertrophyWindowStart30d,
+        exerciseTrendResults
+      ),
+      { ttl: 10 * 60 * 1000 }
+    );
+  }, [filteredData, assetsMap, exerciseStats, hypertrophyEffectiveNow, trainingLevel, hypertrophyMuscleRatesMap30d, hypertrophyWindowStart30d, exerciseTrendResults, filterCacheKey, secondarySetMultiplier, effectiveTrendMode]);
+
+  const hypertrophyData = useMemo(() => {
+    if (!filteredData.length || !assetsMap) return [];
+    // During the 30d view the two datasets are identical — avoid scoring twice.
+    if (hypertrophyPeriod === '30d') return hypertrophyData30d;
+    const cacheKey = dashboardCacheKeys.hypertrophyScores(
+      filterCacheKey,
+      hypertrophyPeriod,
+      hypertrophyEffectiveNow.getTime(),
+      trainingLevel,
+      secondarySetMultiplier,
+      effectiveTrendMode
+    );
+    return computationCache.getOrCompute(
+      cacheKey,
+      filteredData,
+      () => calculateHypertrophyScoresWithExerciseTrends(
+        exerciseStats,
+        hypertrophyMuscleRatesMap,
+        assetsMap,
+        trainingLevel,
+        hypertrophyPeriod,
+        hypertrophyEffectiveNow,
+        filteredData,
+        hypertrophyWindowStart,
+        exerciseTrendResults
+      ),
+      { ttl: 10 * 60 * 1000 }
+    );
+  }, [filteredData, assetsMap, exerciseStats, hypertrophyEffectiveNow, trainingLevel, hypertrophyPeriod, hypertrophyMuscleRatesMap, hypertrophyWindowStart, exerciseTrendResults, filterCacheKey, secondarySetMultiplier, effectiveTrendMode, hypertrophyData30d]);
 
   const dashboardSummary = useMemo(() => buildDashboardSummary({
     dashboardInsights,

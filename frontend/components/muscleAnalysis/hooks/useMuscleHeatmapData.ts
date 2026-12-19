@@ -7,8 +7,7 @@ import {
   type WeeklySetsWindow,
 } from '../../../utils/muscle/analytics';
 import { toMuscleVolumeMap } from '../../../utils/muscle/mapping';
-import { MUSCLE_GROUP_ORDER, SVG_TO_MUSCLE_GROUP, getMuscleRadarSeries } from '../../../utils/muscle/mapping';
-import type { NormalizedMuscleGroup } from '../../../utils/muscle/analytics';
+import { getMuscleRadarSeries } from '../../../utils/muscle/mapping';
 import { resolveSelectedSubjectKeys } from '../utils/selectedSubjectKeys';
 import type { ExerciseAsset } from '../../../utils/data/exerciseAssets';
 import { muscleCacheKeys } from '../../../utils/storage/cacheKeys';
@@ -67,16 +66,8 @@ export const useMuscleHeatmapData = ({
     if (!assetsMap) return null;
 
     const window: WeeklySetsWindow = weeklySetsWindow === 'all' ? 'all' : weeklySetsWindow;
-    const cacheKey = muscleCacheKeys.weeklySets(filterCacheKey, window, 'muscles', secondarySetMultiplier);
+    const cacheKey = muscleCacheKeys.weeklySets(filterCacheKey, window, 'muscles', secondarySetMultiplier, effectiveNow.getTime());
     return getWeeklySetsDashboard(cacheKey, window, 'muscles');
-  }, [assetsMap, data, effectiveNow, weeklySetsWindow, filterCacheKey, secondarySetMultiplier]);
-
-  const weeklySetsDashboardGroups = useMemo(() => {
-    if (!assetsMap) return null;
-
-    const window: WeeklySetsWindow = weeklySetsWindow === 'all' ? 'all' : weeklySetsWindow;
-    const cacheKey = muscleCacheKeys.weeklySets(filterCacheKey, window, 'groups', secondarySetMultiplier);
-    return getWeeklySetsDashboard(cacheKey, window, 'groups');
   }, [assetsMap, data, effectiveNow, weeklySetsWindow, filterCacheKey, secondarySetMultiplier]);
 
   const windowedHeatmapData = useMemo(() => {
@@ -91,49 +82,9 @@ export const useMuscleHeatmapData = ({
   const muscleVolumes = useMemo(() => windowedHeatmapData.volumes, [windowedHeatmapData]);
   const maxVolume = useMemo(() => Math.max(windowedHeatmapData.maxVolume, 1), [windowedHeatmapData]);
 
-  const windowedGroupVolumes = useMemo(() => {
-    const groupVolumes = new Map<NormalizedMuscleGroup, number>();
-    MUSCLE_GROUP_ORDER.forEach((g) => groupVolumes.set(g, 0));
-
-    if (!assetsMap || !windowStart) return groupVolumes;
-
-    const weeklyRatesBySubject = weeklySetsDashboardGroups?.weeklyRatesBySubject;
-    if (!weeklyRatesBySubject) return groupVolumes;
-
-    for (const [subject, value] of weeklyRatesBySubject.entries()) {
-      const group = subject as NormalizedMuscleGroup;
-      if (MUSCLE_GROUP_ORDER.includes(group)) groupVolumes.set(group, value);
-    }
-
-    return groupVolumes;
-  }, [assetsMap, windowStart, weeklySetsDashboardGroups]);
-
-  const groupedBodyMapVolumes = useMemo(() => {
-    const volumes = new Map<string, number>();
-    Object.entries(SVG_TO_MUSCLE_GROUP).forEach(([svgId, group]) => {
-      if (group !== 'Other') {
-        volumes.set(svgId, windowedGroupVolumes.get(group) || 0);
-      }
-    });
-    return volumes;
-  }, [windowedGroupVolumes]);
-
-  const maxGroupVolume = useMemo(() => {
-    let max = 0;
-    windowedGroupVolumes.forEach((v) => {
-      if (v > max) max = v;
-    });
-    return Math.max(max, 1);
-  }, [windowedGroupVolumes]);
-
   const selectedSubjectKeys = useMemo(() => {
     return resolveSelectedSubjectKeys({ selectedMuscle });
   }, [selectedMuscle]);
-
-  const groupWeeklyRatesBySubject = useMemo(() => {
-    if (!assetsMap || !windowStart) return null;
-    return weeklySetsDashboardGroups?.weeklyRatesBySubject ?? null;
-  }, [assetsMap, windowStart, weeklySetsDashboardGroups]);
 
   const muscleRatesMap = useMemo(() => {
     if (!assetsMap || !windowStart) return new Map<string, number>();
@@ -144,15 +95,10 @@ export const useMuscleHeatmapData = ({
 
   return {
     weeklySetsDashboardMuscles,
-    weeklySetsDashboardGroups,
     windowedHeatmapData,
     muscleVolumes,
     maxVolume,
-    windowedGroupVolumes,
-    groupedBodyMapVolumes,
-    maxGroupVolume,
     selectedSubjectKeys,
-    groupWeeklyRatesBySubject,
     muscleRatesMap,
     radarData,
   };

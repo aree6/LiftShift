@@ -4,6 +4,7 @@ import { lyfatGetAllWorkouts, lyfatGetAllWorkoutSummaries, lyfatValidateApiKey }
 import { mapLyfataWorkoutsToWorkoutSets } from '../mapLyfataWorkoutsToWorkoutSets';
 import { getClientIP, getCountryFromIP } from '../geoLocation';
 import { publicErrorMessage } from '../safeError';
+import { createCloseAbort } from '../abortSignal';
 
 const formatDuration = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
@@ -39,6 +40,7 @@ export const createLyftaRouter = (opts: {
     if (!apiKey) return res.status(400).json({ error: 'Missing apiKey' });
 
     const startedAt = Date.now();
+    const closeAbort = createCloseAbort(res);
 
     try {
       // Bind the key to the credential hash (never retain the raw secret) and
@@ -46,19 +48,23 @@ export const createLyftaRouter = (opts: {
       // not share a cache entry.
       const keyId = createHash('sha256').update(apiKey).digest('hex').slice(0, 16);
       const cacheKey = `lyftaSets:${keyId}:${weightUnit}`;
-      const { workouts, sets, truncated } = await getCachedResponse(cacheKey, async () => {
+      const { workoutCount, username, sets, truncated } = await getCachedResponse(cacheKey, async () => {
         const [{ workouts, truncated: workoutsTruncated }, { summaries, truncated: summariesTruncated }] = await Promise.all([
-          lyfatGetAllWorkouts(apiKey),
-          lyfatGetAllWorkoutSummaries(apiKey),
+          lyfatGetAllWorkouts(apiKey, { signal: closeAbort.signal }),
+          lyfatGetAllWorkoutSummaries(apiKey, { signal: closeAbort.signal }),
         ]);
 
         const sets = mapLyfataWorkoutsToWorkoutSets(workouts, summaries, weightUnit);
-        return { workouts, sets, truncated: workoutsTruncated || summariesTruncated };
+        return {
+          workoutCount: workouts.length,
+          username: workouts[0]?.user?.username || 'unknown',
+          sets,
+          truncated: workoutsTruncated || summariesTruncated,
+        };
       });
 
       const durationMs = Date.now() - startedAt;
-      const username = workouts[0]?.user?.username || 'unknown';
-      res.json({ sets, meta: { workouts: workouts.length, truncated }, username });
+      res.json({ sets, meta: { workouts: workoutCount, truncated }, username });
 
       // Logging only — must not block the response (geo lookup adds 1 RTT).
       void (async () => {
@@ -71,11 +77,14 @@ export const createLyftaRouter = (opts: {
         }
       })();
     } catch (err) {
+      if (res.writableEnded || (res as any).destroyed) return;
       const status = (err as any).statusCode ?? 500;
       const message = (err as Error).message || 'Failed to fetch sets';
       const durationMs = Date.now() - startedAt;
       console.error(`❌ Lyfta sync failed (${formatDuration(durationMs)}): ${message}`);
       res.status(status).json({ error: publicErrorMessage(status, message, 'Failed to fetch sets') });
+    } finally {
+      closeAbort.cleanup();
     }
   });
 

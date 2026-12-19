@@ -67,5 +67,5 @@ export const buildExpectedRepsRange = (
 
   const roundedCenter = Math.round(center);
   const label = `~${roundedCenter}`;
-  return { min: roundedCenter, max: roundedCenter, center: roundedCenter, label };
+  return { min, max, center: roundedCenter, label };
 };

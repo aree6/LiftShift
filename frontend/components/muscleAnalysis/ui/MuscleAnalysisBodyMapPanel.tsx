@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { BodyMap, BodyMapGender } from '../../bodyMap/BodyMap';
+import type { BodyMapStrokeConfig } from '../../../config/bodyMapWarp';
 import { Grid3X3, Infinity, Scan } from 'lucide-react';
 import {
   PolarAngleAxis,
@@ -17,6 +18,9 @@ import type { WeeklySetsWindow } from '../../../utils/muscle/analytics';
 import type { MuscleVolumeThresholds } from '../../../utils/muscle/hypertrophy/muscleParams';
 import { SegmentControl } from '../../ui/SegmentControl';
 import { Reveal } from '../../ui/Reveal';
+
+// Stable identity so the memoized BodyMap does not re-render on hover renders
+const BODY_MAP_STROKE: Partial<BodyMapStrokeConfig> = { width: 2, color: '#484a68', opacity: 0.5 };
 
 interface MuscleAnalysisBodyMapPanelProps {
   bodyMapGender: BodyMapGender;
@@ -38,7 +42,7 @@ interface MuscleAnalysisBodyMapPanelProps {
   hoverTooltip: TooltipData | null;
 }
 
-export const MuscleAnalysisBodyMapPanel: React.FC<MuscleAnalysisBodyMapPanelProps> = ({
+export const MuscleAnalysisBodyMapPanel: React.FC<MuscleAnalysisBodyMapPanelProps> = React.memo(({
   bodyMapGender,
   weeklySetsChartView,
   setWeeklySetsChartView,
@@ -57,7 +61,7 @@ export const MuscleAnalysisBodyMapPanel: React.FC<MuscleAnalysisBodyMapPanelProp
   radarData,
   hoverTooltip,
 }) => {
-  const handleClick = (muscleId: string) => {
+  const handleClick = useCallback((muscleId: string) => {
     handleMuscleClick(muscleId);
     // Scroll to graph on mobile/tablet (< 768px)
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
@@ -68,7 +72,7 @@ export const MuscleAnalysisBodyMapPanel: React.FC<MuscleAnalysisBodyMapPanelProp
         }
       }, 50);
     }
-  };
+  }, [handleMuscleClick]);
 
   return (
     <Reveal className="bg-black/20 rounded-xl border border-slate-700/50 p-4 relative flex flex-col h-full">
@@ -165,7 +169,7 @@ export const MuscleAnalysisBodyMapPanel: React.FC<MuscleAnalysisBodyMapPanelProp
                 onPartHover={handleMuscleHover}
                 gender={bodyMapGender}
                 useHypertrophyColors
-                stroke={{ width: 2, color: '#484a68', opacity: 0.5 }}
+                stroke={BODY_MAP_STROKE}
               />
             </div>
           </div>
@@ -185,4 +189,6 @@ export const MuscleAnalysisBodyMapPanel: React.FC<MuscleAnalysisBodyMapPanelProp
       {hoverTooltip && <HoverTooltip data={hoverTooltip} />}
     </Reveal>
   );
-};
+});
+
+MuscleAnalysisBodyMapPanel.displayName = 'MuscleAnalysisBodyMapPanel';

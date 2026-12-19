@@ -37,13 +37,19 @@ const SELECTION_HIGHLIGHT = 'rgb(var(--bodymap-selection-rgb) / 1)';
 
 const INTERACTIVE_MUSCLES: readonly string[] = INTERACTIVE_MUSCLE_IDS;
 
+const relatedMuscleIdsCache = new Map<string, string[]>();
+
 export const getRelatedMuscleIds = (muscleGroup: string | null): string[] => {
   if (!muscleGroup) return [];
+  const cached = relatedMuscleIdsCache.get(muscleGroup);
+  if (cached) return cached;
   const groupName = SVG_MUSCLE_GROUPS[muscleGroup];
   if (!groupName) {
     const capitalized = muscleGroup.charAt(0).toUpperCase() + muscleGroup.slice(1);
     const direct = CSV_TO_SVG_MUSCLE_MAP[muscleGroup] ?? CSV_TO_SVG_MUSCLE_MAP[capitalized];
-    return direct ?? [muscleGroup];
+    const result = direct ?? [muscleGroup];
+    relatedMuscleIdsCache.set(muscleGroup, result);
+    return result;
   }
   const relatedIds = new Set<string>();
   relatedIds.add(muscleGroup);
@@ -54,7 +60,9 @@ export const getRelatedMuscleIds = (muscleGroup: string | null): string[] => {
   for (const [svgId, grp] of Object.entries(SVG_MUSCLE_GROUPS)) {
     if (grp === groupName) relatedIds.add(svgId);
   }
-  return Array.from(relatedIds);
+  const result = Array.from(relatedIds);
+  relatedMuscleIdsCache.set(muscleGroup, result);
+  return result;
 };
 
 export const BodyMap: React.FC<BodyMapProps> = memo(({
@@ -86,30 +94,37 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
 
   const applyColors = useCallback((hoveredId: string | null = null) => {
     if (!containerRef.current) return;
+    const container = containerRef.current;
+    // Precompute hover membership once per sweep instead of allocating
+    // related-id arrays inside the per-muscle / per-element loops.
+    const hoveredRelated = hoveredMuscleIdsOverride
+      ? new Set(hoveredMuscleIdsOverride.flatMap(id => getRelatedMuscleIds(id)))
+      : hoveredId
+        ? new Set(getRelatedMuscleIds(hoveredId))
+        : null;
+    const cursor = compact && !interactive ? 'default' : 'pointer';
+
     INTERACTIVE_MUSCLES.forEach(muscleId => {
       const targetId = getMuscleWithFallback(muscleId);
-      const elements = containerRef.current?.querySelectorAll(`#${targetId}`);
+      const elements = container.querySelectorAll(`#${targetId}`);
+      if (!elements || elements.length === 0) return;
       const isFallbackSelection = muscleId !== targetId;
-      elements?.forEach(el => {
-        const muscleIdForVolume = getMuscleIdForDetailedSvgId(muscleId) ?? muscleId;
-        const volume = muscleVolumes.get(muscleId) ?? muscleVolumes.get(muscleIdForVolume) ?? 0;
-        const color = useExerciseColors
-          ? getExerciseMuscleColor(volume)
-          : useHypertrophyColors
-            ? getHypertrophyColor(volume)
-            : getVolumeColor(volume, volumeThresholds, maxVolume);
-        const isSelected = selectedMuscleIds.includes(muscleId) || (isFallbackSelection && selectedMuscleIds.includes(targetId));
-        const isHovered = hoveredMuscleIdsOverride
-          ? hoveredMuscleIdsOverride.some(id => getRelatedMuscleIds(id).includes(muscleId))
-          : (hoveredId === muscleId || (hoveredId && getRelatedMuscleIds(hoveredId).includes(muscleId)));
-        
+      const muscleIdForVolume = getMuscleIdForDetailedSvgId(muscleId) ?? muscleId;
+      const volume = muscleVolumes.get(muscleId) ?? muscleVolumes.get(muscleIdForVolume) ?? 0;
+      const color = useExerciseColors
+        ? getExerciseMuscleColor(volume)
+        : useHypertrophyColors
+          ? getHypertrophyColor(volume)
+          : getVolumeColor(volume, volumeThresholds, maxVolume);
+      const isSelected = selectedMuscleIds.includes(muscleId) || (isFallbackSelection && selectedMuscleIds.includes(targetId));
+      const isHovered = hoveredRelated
+        ? hoveredRelated.has(muscleId)
+        : (hoveredId === muscleId);
+
+      elements.forEach(el => {
         el.querySelectorAll('path').forEach(path => {
           path.style.transition = 'all 0.15s ease';
           // Stroke is handled by useBodyMapWarp hook - only set fill here
-          // Volume-based color
-          path.style.fill = color;
-          path.style.filter = '';
-          
           if (isSelected) {
             // Selected state - should be clearly distinguishable from hover.
             path.style.fill = SELECTION_HIGHLIGHT;
@@ -124,10 +139,10 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
             path.style.filter = '';
           }
         });
-        (el as HTMLElement).style.cursor = compact && !interactive ? 'default' : 'pointer';
+        (el as HTMLElement).style.cursor = cursor;
       });
     });
-  }, [muscleVolumes, maxVolume, selectedMuscleIds, hoveredMuscleIdsOverride, interactive, useExerciseColors, useHypertrophyColors, volumeThresholds]);
+  }, [muscleVolumes, maxVolume, selectedMuscleIds, hoveredMuscleIdsOverride, interactive, useExerciseColors, useHypertrophyColors, volumeThresholds, compact]);
 
   const handleClick = useCallback((e: MouseEvent) => {
     const target = e.target as Element;
@@ -143,9 +158,10 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
     const muscleGroup = target.closest('g[id]');
     if (muscleGroup && INTERACTIVE_MUSCLES.includes(muscleGroup.id)) {
       const hoveredId = muscleGroup.id;
+      const changed = hoveredMuscleRef.current !== hoveredId;
       hoveredMuscleRef.current = hoveredId;
       // If hover ids are controlled externally (e.g. group view), let parent drive highlighting.
-      if (!hoveredMuscleIdsOverride) {
+      if (changed && !hoveredMuscleIdsOverride) {
         applyColors(hoveredId);
       }
       onPartHover?.(hoveredId, e);
@@ -153,8 +169,20 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
   }, [onPartHover, applyColors, hoveredMuscleIdsOverride]);
 
   const handleMouseOut = useCallback((e: MouseEvent) => {
+    const target = e.target as Element;
+    const group = target.closest?.('g[id]');
+    const related = e.relatedTarget as Element | null;
+    // Moving between paths within the same muscle group bubbles a mouseout
+    // immediately followed by mouseover; clearing/recoloring there caused a
+    // full SVG style sweep per path boundary.
+    if (group && related && related.closest?.('g[id]') === group) return;
+
+    const hadHover = hoveredMuscleRef.current !== null;
     hoveredMuscleRef.current = null;
-    if (!hoveredMuscleIdsOverride) {
+    // Only the first mouseout (leaving the hovered group into a non-muscle
+    // area) needs the full recolor; bubbled mouseout events previously ran
+    // the sweep after it was already cleared.
+    if (hadHover && !hoveredMuscleIdsOverride) {
       applyColors(null);
     }
     onPartHover?.(null, e);

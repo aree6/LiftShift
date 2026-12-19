@@ -140,3 +140,15 @@ export function useAppPreferences(): UseAppPreferencesReturn {
     setLightBgChoice: setLightBgChoiceState,
   };
 }
+
+/**
+ * Lightweight read-only snapshot for presentational components that only need
+ * the background image choices. Calling the full useAppPreferences() there
+ * instantiated every preference state and re-ran all persistence effects (and
+ * re-registered analytics context) each time a card/modal mounted.
+ */
+export function useBackgroundChoices(): { darkBgChoice: string; lightBgChoice: string } {
+  const [darkBgChoice] = useState<string>(() => getDarkBgChoice());
+  const [lightBgChoice] = useState<string>(() => getLightBgChoice());
+  return { darkBgChoice, lightBgChoice };
+}

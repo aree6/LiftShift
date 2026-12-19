@@ -1,6 +1,11 @@
-import { useMemo, useState } from 'react';
-import { addDays, addYears, endOfMonth, format, isSameDay, startOfMonth, startOfWeek } from 'date-fns';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { addDays, endOfMonth, isSameDay, startOfMonth, startOfWeek } from 'date-fns';
 import type { Range, SelectionStatus } from './calendarSelectorTypes';
+
+// Numeric local calendar-day key (e.g. 20261231). Comparing components is
+// equivalent to comparing format(d, 'yyyy-MM-dd') keys, without formatting
+// a string on every day/week lookup.
+const localDayKey = (d: Date) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
 
 interface UseCalendarSelectorStateParams {
   initialMonth?: Date | null;
@@ -29,6 +34,22 @@ export const useCalendarSelectorState = ({
   const [tooltipMonth, setTooltipMonth] = useState<number | null>(null);
   const [tooltipYear, setTooltipYear] = useState(false);
   const [jumpHighlightDay, setJumpHighlightDay] = useState<Date | null>(null);
+  const jumpTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Clear any pending jump-highlight timeout on unmount so it cannot set
+  // state after the selector has closed.
+  useEffect(() => () => {
+    if (jumpTimeoutRef.current) clearTimeout(jumpTimeoutRef.current);
+  }, []);
+
+  const scheduleJumpHighlight = (date: Date) => {
+    if (jumpTimeoutRef.current) clearTimeout(jumpTimeoutRef.current);
+    setJumpHighlightDay(date);
+    jumpTimeoutRef.current = setTimeout(() => {
+      jumpTimeoutRef.current = null;
+      setJumpHighlightDay(null);
+    }, 1200);
+  };
 
   const today = useMemo(() => maxDate ?? new Date(), [maxDate]);
   const viewYear = viewMonth.getFullYear();
@@ -42,13 +63,31 @@ export const useCalendarSelectorState = ({
       .sort((a, b) => a.getTime() - b.getTime());
   }, [availableDates, minDate, maxDate]);
 
-  const yearHasData = useMemo(() => {
-    return sortedValidDates.some((d) => d.getFullYear() === viewYear);
-  }, [sortedValidDates, viewYear]);
-
-  const validDateSet = useMemo(() => {
-    return new Set(sortedValidDates.map((d) => format(d, 'yyyy-MM-dd')));
+  const validDayKeys = useMemo(() => {
+    return new Set(sortedValidDates.map(localDayKey));
   }, [sortedValidDates]);
+
+  // Precomputed first/last valid date per local calendar month and year.
+  // Keying by year/month components instead of scanning with an end bound
+  // includes Dec 31 workouts (stored at local noon, so a local-midnight
+  // Dec 31 bound excluded them), and avoids a full scan of sortedValidDates
+  // for every month/year cell on each render.
+  const { monthValidRanges, yearValidRanges } = useMemo(() => {
+    const months = new Map<string, { first: Date; last: Date }>();
+    const years = new Map<number, { first: Date; last: Date }>();
+    for (const d of sortedValidDates) {
+      const monthKey = `${d.getFullYear()}-${d.getMonth()}`;
+      const monthEntry = months.get(monthKey);
+      if (monthEntry) monthEntry.last = d;
+      else months.set(monthKey, { first: d, last: d });
+      const yearEntry = years.get(d.getFullYear());
+      if (yearEntry) yearEntry.last = d;
+      else years.set(d.getFullYear(), { first: d, last: d });
+    }
+    return { monthValidRanges: months, yearValidRanges: years };
+  }, [sortedValidDates]);
+
+  const yearHasData = yearValidRanges.has(viewYear);
 
   const weeks = useMemo(() => {
     const start = startOfWeek(startOfMonth(viewMonth), { weekStartsOn: 1 });
@@ -66,28 +105,16 @@ export const useCalendarSelectorState = ({
   }, [viewMonth]);
 
   const isDisabled = (d: Date) => (minDate && d < minDate) || (maxDate && d > maxDate);
-  const hasData = (d: Date) => !availableDates || validDateSet.has(format(d, 'yyyy-MM-dd'));
+  const hasData = (d: Date) => !availableDates || validDayKeys.has(localDayKey(d));
   const isValidGymDay = (d: Date) => hasData(d) && !isDisabled(d);
   const weekHasData = (week: Date[]) => week.some(isValidGymDay);
   const isInRange = (d: Date) => rangeStart && rangeEnd && d >= rangeStart && d <= rangeEnd;
 
-  const getValidRange = (startDate: Date, endDate: Date): { first: Date | null; last: Date | null } => {
-    let first: Date | null = null;
-    let last: Date | null = null;
-    for (const d of sortedValidDates) {
-      if (d >= startDate && d <= endDate) {
-        if (!first) first = d;
-        last = d;
-      }
-    }
-    return { first, last };
-  };
+  const getMonthValidRange = (year: number, month: number): { first: Date | null; last: Date | null } =>
+    monthValidRanges.get(`${year}-${month}`) ?? { first: null, last: null };
 
-  const getMonthValidRange = (year: number, month: number) =>
-    getValidRange(new Date(year, month, 1), endOfMonth(new Date(year, month, 1)));
-
-  const getYearValidRange = (year: number) =>
-    getValidRange(new Date(year, 0, 1), new Date(year, 11, 31));
+  const getYearValidRange = (year: number): { first: Date | null; last: Date | null } =>
+    yearValidRanges.get(year) ?? { first: null, last: null };
 
   const getWeekValidRange = (weekStart: Date) => {
     let first: Date | null = null;
@@ -233,8 +260,7 @@ export const useCalendarSelectorState = ({
     setTooltipWeek(null);
     setTooltipMonth(null);
     setTooltipYear(false);
-    setJumpHighlightDay(today);
-    setTimeout(() => setJumpHighlightDay(null), 1200);
+    scheduleJumpHighlight(today);
   };
 
   const handleApply = () => {
@@ -243,8 +269,7 @@ export const useCalendarSelectorState = ({
 
   const jumpToDate = (d: Date) => {
     setViewMonth(startOfMonth(d));
-    setJumpHighlightDay(d);
-    setTimeout(() => setJumpHighlightDay(null), 1200);
+    scheduleJumpHighlight(d);
   };
 
   const yearStatus = getYearStatus();

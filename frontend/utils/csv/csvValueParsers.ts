@@ -1,4 +1,5 @@
 import { isValid, parse } from 'date-fns';
+import { createDateParseCache, parseCommonLocalDateTime } from '../date/dateParsing';
 
 /**
  * Parse number with international format support (US & EU)
@@ -28,76 +29,73 @@ export const parseFlexibleNumber = (value: unknown, fallback = NaN): number => {
   return Number.isFinite(n) ? n : fallback;
 };
 
-/**
- * Parse date with comprehensive format support
- */
-export const parseFlexibleDate = (value: unknown): Date | undefined => {
-  if (value instanceof Date && isValid(value)) return value;
+const DATE_FORMATS = [
+  // ISO
+  'yyyy-MM-dd HH:mm:ss',
+  'yyyy-MM-dd HH:mm',
+  'yyyy-MM-dd',
+  "yyyy-MM-dd'T'HH:mm:ss",
+  "yyyy-MM-dd'T'HH:mm:ssXXX",
+  "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+  // Hevy
+  'dd MMM yyyy, HH:mm',
+  'dd MMM yyyy HH:mm',
+  // European
+  'dd/MM/yyyy HH:mm:ss',
+  'dd/MM/yyyy HH:mm',
+  'dd/MM/yyyy',
+  'dd/MM/yy HH:mm:ss',
+  'dd/MM/yy HH:mm',
+  'dd/MM/yy',
+  'dd-MM-yyyy HH:mm:ss',
+  'dd-MM-yy HH:mm:ss',
+  'dd-MM-yy',
+  'dd-MM-yyyy',
+  'dd. MM.yyyy HH:mm:ss',
+  'dd. MM.yyyy',
+  // US
+  'MM/dd/yyyy HH:mm:ss',
+  'MM/dd/yyyy HH:mm',
+  'MM/dd/yyyy',
+  'MM/dd/yy HH:mm:ss',
+  'MM/dd/yy HH:mm',
+  'MM/dd/yy',
+  'M/d/yyyy h:mm a',
+  'M/d/yyyy h:mm:ss a',
+  'M/d/yy h:mm a',
+  'M/d/yy h:mm:ss a',
+  // Other
+  'yyyy/MM/dd HH:mm:ss',
+  'yyyy/MM/dd',
+  'MMM dd, yyyy HH:mm',
+  'MMMM dd, yyyy',
+  'dd MMM yyyy',
+];
 
-  const s = String(value ?? '').trim();
-  if (!s) return undefined;
+const flexibleDateCache = createDateParseCache();
 
-  const normalizeTwoDigitYearIfNeeded = (d: Date): Date => {
-    if (!isValid(d)) return d;
-    const y = d.getFullYear();
-    // date-fns parses 2-digit years using the reference date's century.
-    // When we parse with an epoch reference, years like "23" can become 1923.
-    // If bumping the century lands in our plausible data range, do it.
-    if (y > 0 && y < 1971) {
-      const bumped = y + 100;
-      if (bumped > 1970 && bumped < 2100) {
-        const copy = new Date(d.getTime());
-        copy.setFullYear(bumped);
-        return copy;
-      }
+const normalizeTwoDigitYearIfNeeded = (d: Date): Date => {
+  if (!isValid(d)) return d;
+  const y = d.getFullYear();
+  // date-fns parses 2-digit years using the reference date's century.
+  // When we parse with an epoch reference, years like "23" can become 1923.
+  // If bumping the century lands in our plausible data range, do it.
+  if (y > 0 && y < 1971) {
+    const bumped = y + 100;
+    if (bumped > 1970 && bumped < 2100) {
+      const copy = new Date(d.getTime());
+      copy.setFullYear(bumped);
+      return copy;
     }
-    return d;
-  };
+  }
+  return d;
+};
 
-  const formats = [
-    // ISO
-    'yyyy-MM-dd HH:mm:ss',
-    'yyyy-MM-dd HH:mm',
-    'yyyy-MM-dd',
-    "yyyy-MM-dd'T'HH:mm:ss",
-    "yyyy-MM-dd'T'HH:mm:ssXXX",
-    "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
-    // Hevy
-    'dd MMM yyyy, HH:mm',
-    'dd MMM yyyy HH:mm',
-    // European
-    'dd/MM/yyyy HH:mm:ss',
-    'dd/MM/yyyy HH:mm',
-    'dd/MM/yyyy',
-    'dd/MM/yy HH:mm:ss',
-    'dd/MM/yy HH:mm',
-    'dd/MM/yy',
-    'dd-MM-yyyy HH:mm:ss',
-    'dd-MM-yy HH:mm:ss',
-    'dd-MM-yy',
-    'dd-MM-yyyy',
-    'dd. MM.yyyy HH:mm:ss',
-    'dd. MM.yyyy',
-    // US
-    'MM/dd/yyyy HH:mm:ss',
-    'MM/dd/yyyy HH:mm',
-    'MM/dd/yyyy',
-    'MM/dd/yy HH:mm:ss',
-    'MM/dd/yy HH:mm',
-    'MM/dd/yy',
-    'M/d/yyyy h:mm a',
-    'M/d/yyyy h:mm:ss a',
-    'M/d/yy h:mm a',
-    'M/d/yy h:mm:ss a',
-    // Other
-    'yyyy/MM/dd HH:mm:ss',
-    'yyyy/MM/dd',
-    'MMM dd, yyyy HH:mm',
-    'MMMM dd, yyyy',
-    'dd MMM yyyy',
-  ];
+const parseFlexibleDateUncached = (s: string): Date | undefined => {
+  const fast = parseCommonLocalDateTime(s);
+  if (fast) return fast;
 
-  for (const fmt of formats) {
+  for (const fmt of DATE_FORMATS) {
     try {
       const d = normalizeTwoDigitYearIfNeeded(parse(s, fmt, new Date(0)));
       if (isValid(d) && d.getFullYear() > 1970 && d.getFullYear() < 2100) {
@@ -119,6 +117,22 @@ export const parseFlexibleDate = (value: unknown): Date | undefined => {
   }
 
   return undefined;
+};
+
+/**
+ * Parse date with comprehensive format support
+ */
+export const parseFlexibleDate = (value: unknown): Date | undefined => {
+  if (value instanceof Date && isValid(value)) return value;
+
+  const s = String(value ?? '').trim();
+  if (!s) return undefined;
+
+  if (flexibleDateCache.has(s)) return flexibleDateCache.get(s) ?? undefined;
+
+  const parsed = parseFlexibleDateUncached(s);
+  flexibleDateCache.set(s, parsed);
+  return parsed;
 };
 
 /**

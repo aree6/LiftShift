@@ -108,29 +108,20 @@ export interface MovementStrength {
   sessionBests: SessionBest[];
 }
 
-const collectMovementSets = (
-  data: WorkoutSet[],
-  movement: MovementId,
-  assetsMap: Map<string, ExerciseAsset>
-): WorkoutSet[] => {
-  const result: WorkoutSet[] = [];
-  for (const set of data) {
-    if (resolveExerciseToMovement(set.exercise_title, assetsMap) !== movement) continue;
-    result.push(set);
-  }
-  return result;
-};
+interface ResolvedMovementSet {
+  set: WorkoutSet;
+  canonical: string;
+}
 
 const computeMovementStrength = (
-  sets: WorkoutSet[],
+  entries: ResolvedMovementSet[],
   movement: MovementId,
-  assetsMap: Map<string, ExerciseAsset>,
   windowStart: number,
   windowEnd: number
 ): MovementStrength | null => {
   const sessionBests = new Map<string, SessionBest>();
 
-  for (const set of sets) {
+  for (const { set, canonical } of entries) {
     if (!set.parsedDate) continue;
     const t = set.parsedDate.getTime();
     if (t < windowStart || t > windowEnd) continue;
@@ -138,8 +129,7 @@ const computeMovementStrength = (
     if (!set.weight_kg || set.weight_kg <= 0) continue;
     if (!set.reps || set.reps < MIN_REPS || set.reps > MAX_REPS) continue;
 
-    const canonical = resolveCanonicalName(set.exercise_title, assetsMap);
-    const multiplier = canonical && isUnilateralCanonicalName(canonical, movement) ? 2 : 1;
+    const multiplier = isUnilateralCanonicalName(canonical, movement) ? 2 : 1;
     const e1rm = estimateOneRepMax(set.weight_kg, set.reps) * multiplier;
     if (e1rm <= 0) continue;
 
@@ -220,14 +210,26 @@ export const computeStrengthBalance = (
   const windowEnd = getWindowAnchor(data, now);
   const windowStart = windowEnd - (STRENGTH_WINDOW_DAYS - 1) * 24 * 60 * 60 * 1000;
 
-  const movementSets = new Map<MovementId, WorkoutSet[]>();
-  for (const movement of STRENGTH_MOVEMENTS) {
-    movementSets.set(movement.id, collectMovementSets(data, movement.id, assetsMap));
+  // Resolve each set's canonical name + movement once. Previously every one
+  // of the 31 movements re-resolved every set (and computeMovementStrength
+  // resolved again), i.e. ~31x the resolver/label-stripping work.
+  const movementSets = new Map<MovementId, ResolvedMovementSet[]>();
+  for (const set of data) {
+    const canonical = resolveCanonicalName(set.exercise_title, assetsMap);
+    if (!canonical) continue;
+    const movement = getMovementForCanonicalName(canonical);
+    if (!movement) continue;
+    let bucket = movementSets.get(movement);
+    if (!bucket) {
+      bucket = [];
+      movementSets.set(movement, bucket);
+    }
+    bucket.push({ set, canonical });
   }
 
   const strengths = new Map<MovementId, MovementStrength>();
   for (const movement of STRENGTH_MOVEMENTS) {
-    const result = computeMovementStrength(movementSets.get(movement.id) ?? [], movement.id, assetsMap, windowStart, windowEnd);
+    const result = computeMovementStrength(movementSets.get(movement.id) ?? [], movement.id, windowStart, windowEnd);
     if (result) strengths.set(movement.id, result);
   }
 

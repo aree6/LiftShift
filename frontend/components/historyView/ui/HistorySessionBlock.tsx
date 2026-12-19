@@ -45,7 +45,7 @@ interface HistorySessionBlockProps {
   onNavigateToSession?: (sessionKey: string) => void;
 }
 
-export const HistorySessionBlock: React.FC<HistorySessionBlockProps> = ({
+export const HistorySessionBlock: React.FC<HistorySessionBlockProps> = React.memo(function HistorySessionBlock({
   session,
   index,
   currentSessions,
@@ -71,11 +71,24 @@ export const HistorySessionBlock: React.FC<HistorySessionBlockProps> = ({
   onClearTooltip,
   setTooltip,
   onNavigateToSession,
-}) => {
-  const allSessionSets = session.exercises.flatMap((e) => e.sets);
-  const sessionHeatmap = buildSessionMuscleHeatmap(allSessionSets, exerciseMuscleData, secondarySetMultiplier);
-  const sessionMuscleVolumes = toMuscleVolumeMap(sessionHeatmap.volumes);
-  const sessionMuscleMaxVolume = Math.max(1, ...(Array.from(sessionMuscleVolumes.values()) as number[]));
+}) {
+  // Heatmap derivation runs only when the session/data inputs actually
+  // change — not on unrelated re-renders such as tooltip hover in
+  // HistoryView (which re-renders this subtree's parent).
+  const { sessionMuscleVolumes, sessionMuscleMaxVolume, sessionHeatmapHasData } = React.useMemo(() => {
+    const allSessionSets = session.exercises.flatMap((e) => e.sets);
+    const heatmap = buildSessionMuscleHeatmap(allSessionSets, exerciseMuscleData, secondarySetMultiplier);
+    const volumes = toMuscleVolumeMap(heatmap.volumes);
+    let maxVolume = 1;
+    for (const v of volumes.values()) {
+      if (v > maxVolume) maxVolume = v;
+    }
+    return {
+      sessionMuscleVolumes: volumes,
+      sessionMuscleMaxVolume: maxVolume,
+      sessionHeatmapHasData: heatmap.volumes.size > 0,
+    };
+  }, [session, exerciseMuscleData, secondarySetMultiplier]);
 
   const isCollapsed = collapsedSessions.has(session.key);
   const exerciseCount = session.exercises.length;
@@ -92,14 +105,14 @@ export const HistorySessionBlock: React.FC<HistorySessionBlockProps> = ({
     [session, sessions],
   );
 
-  const toggleCollapsed = () => {
+  const toggleCollapsed = React.useCallback(() => {
     setCollapsedSessions((prev) => {
       const next = new Set(prev);
       if (next.has(session.key)) next.delete(session.key);
       else next.add(session.key);
       return next;
     });
-  };
+  }, [session.key, setCollapsedSessions]);
 
   return (
     <React.Fragment key={session.key}>
@@ -118,7 +131,7 @@ export const HistorySessionBlock: React.FC<HistorySessionBlockProps> = ({
           prevSession={prevSession}
           isCollapsed={isCollapsed}
           isLightMode={isLightMode}
-          sessionHeatmapHasData={sessionHeatmap.volumes.size > 0}
+          sessionHeatmapHasData={sessionHeatmapHasData}
           sessionMuscleVolumes={sessionMuscleVolumes}
           sessionMuscleMaxVolume={sessionMuscleMaxVolume}
           bodyMapGender={bodyMapGender}
@@ -150,4 +163,4 @@ export const HistorySessionBlock: React.FC<HistorySessionBlockProps> = ({
       </Reveal>
     </React.Fragment>
   );
-};
+});

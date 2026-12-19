@@ -19,11 +19,16 @@ interface StartupLoadBehavior {
   resetOnError?: boolean;
 }
 
-export const loadCsvAuto = (
+// Resolves true on success, false on failure. The loader always surfaces its
+// error message; resetOnError additionally resets onboarding itself. Callers
+// that pass resetOnError:false (startup) can now await and reset on false —
+// previously the fire-and-forget promise was swallowed and a failed CSV load
+// stranded the cold-start overlay forever.
+export const loadCsvAuto = async (
   deps: StartupAutoLoadParams,
   options: CsvLoadOptions,
   behavior: StartupLoadBehavior = {}
-): void => {
+): Promise<boolean> => {
   const shouldResetOnError = behavior.resetOnError !== false;
   deps.setLoadingKind('csv');
   deps.setIsAnalyzing(true);
@@ -34,33 +39,33 @@ export const loadCsvAuto = (
     ? parseMotraCSV(options.storedCSV, { unit: options.weightUnit })
     : parseWorkoutCSVAsyncWithUnit(options.storedCSV, { unit: options.weightUnit });
 
-  parsePromise
-    .then((result: ParseWorkoutCsvResult) => {
-      if (result.sets.length === 0 || result.sets.every((s) => !s.parsedDate)) {
-        clearCSVData();
-        if (shouldResetOnError) {
-          saveSetupComplete(false);
-          deps.setCsvImportError('No workouts found in your CSV.');
-          deps.setOnboarding({ intent: 'initial', step: 'platform' });
-        }
-        return;
-      }
-
-      const enriched = identifyPersonalRecords(result.sets);
-      const sourced = enriched.map((s) => ({ ...s, source: options.platform }));
-      deps.setParsedData(sourced);
-      options.clearLoginErrors();
-      deps.setCsvImportError(null);
-    })
-    .catch((err) => {
+  try {
+    const result: ParseWorkoutCsvResult = await parsePromise;
+    if (result.sets.length === 0 || result.sets.every((s) => !s.parsedDate)) {
       clearCSVData();
+      deps.setCsvImportError('No workouts found in your CSV.');
       if (shouldResetOnError) {
         saveSetupComplete(false);
-        deps.setCsvImportError(getErrorMessage(err));
         deps.setOnboarding({ intent: 'initial', step: 'platform' });
       }
-    })
-    .finally(() => {
-      deps.finishProgress(startedAt);
-    });
+      return false;
+    }
+
+    const enriched = identifyPersonalRecords(result.sets);
+    const sourced = enriched.map((s) => ({ ...s, source: options.platform }));
+    deps.setParsedData(sourced);
+    options.clearLoginErrors();
+    deps.setCsvImportError(null);
+    return true;
+  } catch (err) {
+    clearCSVData();
+    deps.setCsvImportError(getErrorMessage(err));
+    if (shouldResetOnError) {
+      saveSetupComplete(false);
+      deps.setOnboarding({ intent: 'initial', step: 'platform' });
+    }
+    return false;
+  } finally {
+    deps.finishProgress(startedAt);
+  }
 };

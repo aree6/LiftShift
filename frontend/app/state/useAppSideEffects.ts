@@ -55,6 +55,9 @@ export const useAppSideEffects = ({ onboardingIntent, dataSource, location }: Ap
   }, [dataSource]);
 
   useEffect(() => {
+    // Page views correspond to tab/route changes, not query-only UI state
+    // (exercise/muscle deep links, cleanup) — those previously re-fired
+    // $pageview with the same path (spurious duplicates).
     trackPageView(`${window.location.pathname || '/'}${window.location.search || ''}`);
-  }, [location.pathname, location.search]);
+  }, [location.pathname]);
 };

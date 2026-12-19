@@ -22,6 +22,9 @@ export interface UseAppAuthReturn {
   isCompleting: boolean;
   setLoadingKind: (kind: 'hevy' | 'lyfta' | 'csv' | null) => void;
   setIsAnalyzing: (value: boolean) => void;
+  setHevyLoginError: (value: string | null) => void;
+  setLyfatLoginError: (value: string | null) => void;
+  setCsvImportError: (value: string | null) => void;
   startProgress: () => number;
   finishProgress: (startedAt: number) => void;
   handleHevySyncSaved: () => void;
@@ -149,6 +152,9 @@ export function useAppAuth({
       runCsvImport(handlerDeps, file, platform, unitOverride),
     [handlerDeps]
   );
+  const clearHevyLoginError = useCallback(() => setHevyLoginError(null), []);
+  const clearLyfatLoginError = useCallback(() => setLyfatLoginError(null), []);
+  const clearCsvImportError = useCallback(() => setCsvImportError(null), []);
 
   return {
     hevyLoginError,
@@ -167,8 +173,11 @@ export function useAppAuth({
     handleLyfatSyncSaved,
     handleLyfatLogin,
     processFile,
-    clearHevyLoginError: () => setHevyLoginError(null),
-    clearLyfatLoginError: () => setLyfatLoginError(null),
-    clearCsvImportError: () => setCsvImportError(null),
+    setHevyLoginError,
+    setLyfatLoginError,
+    setCsvImportError,
+    clearHevyLoginError,
+    clearLyfatLoginError,
+    clearCsvImportError,
   };
 }

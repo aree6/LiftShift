@@ -3,7 +3,6 @@ import { getDailySummaries, getExerciseStats } from '../../utils/analysis/core';
 import { computationCache } from '../../utils/storage/computationCache';
 import { cacheKeys } from '../../utils/storage/cacheKeys';
 import { getEffectiveNowFromWorkoutData } from '../../utils/date/dateUtils';
-import { getDataAgeInfo } from '../../hooks/app';
 import type { WorkoutSet } from '../../types';
 
 interface AppDerivedDataArgs {
@@ -23,17 +22,6 @@ export const useAppDerivedData = ({ parsedData, filteredData, filterCacheKey }: 
     return new Date(); // Actual current date
   }, [filteredData, parsedData, filterCacheKey]);
 
-  // Calendar uses actual current date (or latest data date if no data)
-  const calendarEffectiveNow = useMemo(() => {
-    const dataBasedNow = getEffectiveNowFromWorkoutData(parsedData, new Date(0));
-    return dataBasedNow.getTime() > 0 ? dataBasedNow : new Date();
-  }, [parsedData]);
-
-  const dataAgeInfo = useMemo(() => {
-    const dataBasedNow = getEffectiveNowFromWorkoutData(parsedData, new Date(0));
-    return getDataAgeInfo(dataBasedNow);
-  }, [parsedData]);
-
   const dailySummaries = useMemo(() => {
     // Versioned shared key (was unversioned `dailySummaries:${filterCacheKey}`,
     // which never hit entries written under cacheKeys by prefetch/dashboard).
@@ -49,8 +37,6 @@ export const useAppDerivedData = ({ parsedData, filteredData, filterCacheKey }: 
 
   return {
     filteredEffectiveNow,
-    calendarEffectiveNow,
-    dataAgeInfo,
     dailySummaries,
     exerciseStats,
   };

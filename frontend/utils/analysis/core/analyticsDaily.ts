@@ -1,6 +1,4 @@
 import {
-  format,
-  startOfDay,
   subDays,
   eachDayOfInterval,
   getDay,
@@ -9,7 +7,7 @@ import {
   isValid,
 } from 'date-fns';
 import type { DailySummary, WorkoutSet } from '../../../types';
-import { getDateKey, type TimePeriod, sortByTimestamp, getSessionKey } from '../../date/dateUtils';
+import { getDateKey, getLocalDayStart, toLocalDateKey, type TimePeriod, sortByTimestamp, getSessionKey } from '../../date/dateUtils';
 import { roundTo } from '../../format/formatters';
 import { getWeeklyVolumeSetWeight, isWarmupSet } from '../classification/setClassification';
 import { parseHevyDateString } from '../../date/parseHevyDateString';
@@ -58,12 +56,12 @@ export const getDailySummaries = (data: WorkoutSet[]): DailySummary[] => {
   for (const set of data) {
     if (!set.parsedDate) continue;
 
-    const dateKey = format(set.parsedDate, 'yyyy-MM-dd');
+    const dateKey = toLocalDateKey(set.parsedDate);
 
     let meta = metaByDate.get(dateKey);
     if (!meta) {
       meta = {
-        timestamp: startOfDay(set.parsedDate).getTime(),
+        timestamp: getLocalDayStart(set.parsedDate).getTime(),
         workoutTitle: set.title || 'Workout',
         sessions: new Set(),
         durationMinutes: 0,
@@ -129,11 +127,11 @@ export const getHeatmapData = (dailyData: DailySummary[]): HeatmapEntry[] => {
 
   const byDayKey = new Map<string, DailySummary>();
   for (const d of dailyData) {
-    byDayKey.set(format(new Date(d.timestamp), 'yyyy-MM-dd'), d);
+    byDayKey.set(toLocalDateKey(new Date(d.timestamp)), d);
   }
 
   return days.map((day) => {
-    const key = format(day, 'yyyy-MM-dd');
+    const key = toLocalDateKey(day);
     const activity = byDayKey.get(key);
     return {
       date: day,

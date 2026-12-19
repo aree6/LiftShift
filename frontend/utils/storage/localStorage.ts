@@ -4,7 +4,9 @@ import { createStorageManager, createCompressedStorageManager } from './createSt
 const CSV_STORAGE_KEY = 'hevy_analytics_csv_data';
 const csvStorage = createCompressedStorageManager(CSV_STORAGE_KEY);
 
-export const saveCSVData = csvStorage.set;
+// Returns false when the compressed write fails (quota) so import flows can
+// surface the error instead of marking setup complete on unpersisted data.
+export const saveCSVData = (value: string): boolean => csvStorage.set(value);
 export const getCSVData = csvStorage.get;
 export const hasCSVData = csvStorage.has;
 export const clearCSVData = csvStorage.clear;

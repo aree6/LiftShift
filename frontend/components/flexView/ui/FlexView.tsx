@@ -47,6 +47,11 @@ export const FlexView: React.FC<FlexViewProps> = ({
   const { mode } = useTheme();
   const cardTheme: CardTheme = mode === 'light' ? 'light' : 'dark';
   const [volumeCardTheme, setVolumeCardTheme] = useState<CardTheme>(cardTheme);
+  // Previously initialized once from the mount-time theme and never synced,
+  // so switching app theme left the receipt cards on the old palette.
+  useEffect(() => {
+    setVolumeCardTheme(cardTheme);
+  }, [cardTheme]);
 
   const { assetLookup, exerciseMuscleData } = useFlexAssets();
   const effectiveNow = useMemo(() => now ?? getEffectiveNowFromWorkoutData(data), [now, data]);

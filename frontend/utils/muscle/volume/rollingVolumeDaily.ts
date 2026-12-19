@@ -1,7 +1,7 @@
-import { startOfDay, format } from 'date-fns';
 import type { WorkoutSet } from '../../../types';
 import type { ExerciseAsset } from '../../data/exerciseAssets';
 import { isWarmupSet, getWeeklyVolumeSetWeight } from '../../analysis/classification';
+import { getLocalDayStart, toLocalDateKey } from '../../date/dateKeys';
 import { getMuscleContributionsFromAsset } from '../analytics/muscleContributions';
 import { getSvgIdsForCsvMuscleName } from '../mapping/muscleMapping';
 import { normalizeMuscleGroup } from '../analytics/muscleNormalization';
@@ -35,11 +35,12 @@ export function computeDailyKeyedVolumes(
     if (!contributions || contributions.length === 0) continue;
 
     // Normalize to start of day for grouping
-    const dayStart = startOfDay(set.parsedDate);
-    const dateKey = format(dayStart, 'yyyy-MM-dd');
+    const dateKey = toLocalDateKey(set.parsedDate);
+    let dayStart: Date | undefined;
 
     let dayEntry = dailyMap.get(dateKey);
     if (!dayEntry) {
+      dayStart = getLocalDayStart(set.parsedDate);
       dayEntry = { date: dayStart, muscles: new Map() };
       dailyMap.set(dateKey, dayEntry);
     }

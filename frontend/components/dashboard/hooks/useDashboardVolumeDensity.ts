@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { format, startOfMonth, startOfWeek, subDays } from 'date-fns';
 import type { DailySummary } from '../../../types';
 import { calculateDelta } from '../../../utils/analysis/insights';
 import {
@@ -9,6 +8,10 @@ import {
   formatMonthYearContraction,
   formatWeekContraction,
   formatVsPrevRollingWindow,
+  getLocalMonthStart,
+  getLocalWeekStart,
+  toLocalDateKey,
+  toLocalMonthKey,
   getRollingWindowDaysForMode,
   getRollingWindowStartForMode,
   DEFAULT_CHART_MAX_POINTS,
@@ -70,7 +73,7 @@ export const useDashboardVolumeDensity = (args: {
 
     const mode = pickAutoMode(source, baseMode);
 
-    const cacheKey = dashboardCacheKeys.volumeDensity(filterCacheKey, rangeMode, weightUnit);
+    const cacheKey = dashboardCacheKeys.volumeDensity(filterCacheKey, rangeMode, weightUnit, smartMode, effectiveNow.getTime());
     return uniformDownsample(
       computationCache.getOrCompute(
         cacheKey,
@@ -86,10 +89,11 @@ export const useDashboardVolumeDensity = (args: {
         }
 
         if (mode === 'weekly') {
+          const currentWeekTs = getLocalWeekStart(effectiveNow).getTime();
           const weeklyData: Record<string, { volSum: number; setSum: number; count: number; timestamp: number }> = {};
           source.forEach((d) => {
-            const weekStart = startOfWeek(new Date(d.timestamp), { weekStartsOn: 1 });
-            const weekKey = `wk-${format(weekStart, 'yyyy-MM-dd')}`;
+            const weekStart = getLocalWeekStart(new Date(d.timestamp));
+            const weekKey = `wk-${toLocalDateKey(weekStart)}`;
             if (!weeklyData[weekKey]) {
               weeklyData[weekKey] = { volSum: 0, setSum: 0, count: 0, timestamp: weekStart.getTime() };
             }
@@ -100,7 +104,7 @@ export const useDashboardVolumeDensity = (args: {
           return Object.values(weeklyData)
             .sort((a, b) => a.timestamp - b.timestamp)
             .map((w) => {
-              const isCurrent = w.timestamp === startOfWeek(effectiveNow, { weekStartsOn: 1 }).getTime();
+              const isCurrent = w.timestamp === currentWeekTs;
               const totalVol = w.volSum;
               const totalSets = w.setSum;
               const volumePerSetKg = totalSets > 0 ? totalVol / totalSets : 0;
@@ -117,15 +121,17 @@ export const useDashboardVolumeDensity = (args: {
 
         {
           // Manual aggregation for monthly view
+          const currentMonthTs = getLocalMonthStart(effectiveNow).getTime();
           const monthlyData: Record<string, { volSum: number; setSum: number; count: number; timestamp: number }> = {};
           source.forEach((d) => {
-            const monthKey = format(new Date(d.timestamp), 'yyyy-MM');
+            const date = new Date(d.timestamp);
+            const monthKey = toLocalMonthKey(date);
             if (!monthlyData[monthKey]) {
               monthlyData[monthKey] = {
                 volSum: 0,
                 setSum: 0,
                 count: 0,
-                timestamp: startOfMonth(new Date(d.timestamp)).getTime(),
+                timestamp: getLocalMonthStart(date).getTime(),
               };
             }
             monthlyData[monthKey].volSum += d.totalVolume;
@@ -135,7 +141,7 @@ export const useDashboardVolumeDensity = (args: {
           return Object.values(monthlyData)
             .sort((a, b) => a.timestamp - b.timestamp)
             .map((m) => {
-              const isCurrent = m.timestamp === startOfMonth(effectiveNow).getTime();
+              const isCurrent = m.timestamp === currentMonthTs;
               const totalVol = m.volSum;
               const totalSets = m.setSum;
               return {

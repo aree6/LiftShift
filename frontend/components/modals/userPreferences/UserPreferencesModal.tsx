@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import { Settings, X } from 'lucide-react';
 import { FontChoice, WeightUnit, ThemeMode, ExerciseTrendMode } from '../../../utils/storage/localStorage';
 import { BodyMapGender } from '../../bodyMap/BodyMap';
@@ -63,7 +64,13 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
   const isLightTheme = themeMode === 'light';
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm overflow-y-auto overscroll-contain">
+    <motion.div
+      initial={{ opacity: 0, scale: 0.97 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.97 }}
+      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+      className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm overflow-y-auto overscroll-contain"
+    >
       <div className="min-h-full w-full px-3 sm:px-6 py-8 flex items-center justify-center">
         <div className="w-full max-w-2xl mx-auto">
           <div className="relative bg-slate-950 border border-slate-700/50 rounded-2xl p-5 sm:p-6 overflow-hidden shadow-lg">
@@ -130,8 +137,6 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 showTransparency={showTransparency}
                 darkBgChoice={darkBgChoice}
                 onDarkBgChoiceChange={onDarkBgChoiceChange}
-                lightBgChoice={lightBgChoice}
-                onLightBgChoiceChange={onLightBgChoiceChange}
               />
               <SecondarySetMultiplierSection
                 secondarySetMultiplier={secondarySetMultiplier}
@@ -151,6 +156,6 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 };

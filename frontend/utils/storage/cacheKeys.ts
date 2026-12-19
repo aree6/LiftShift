@@ -27,39 +27,48 @@ export const cacheKeys = {
  * Dashboard-specific computations
  */
 export const dashboardCacheKeys = {
-  weeklySets: (filterKey: string, window: WeeklySetsWindow, grouping: WeeklySetsGrouping, secondaryMultiplier: number = 0.5) =>
-    `weeklySets:${VERSION}:calc2:${filterKey}:${window}:${grouping}:sec:${secondaryMultiplier}`,
+  weeklySets: (filterKey: string, window: WeeklySetsWindow, grouping: WeeklySetsGrouping, secondaryMultiplier: number = 0.5, nowTs: number = 0) =>
+    `weeklySets:${VERSION}:calc2:${filterKey}:${window}:${grouping}:sec:${secondaryMultiplier}:now:${nowTs}`,
   
   muscleSeries: (filterKey: string, mode: 'groups' | 'muscles', secondaryMultiplier: number = 0.5) =>
     `muscleSeries:${VERSION}:${filterKey}:${mode}:sec:${secondaryMultiplier}`,
   
-  muscleTrendInsight: (filterKey: string, grouping: string, period: string, secondaryMultiplier: number = 0.5) =>
-    `muscleTrendInsight:${VERSION}:${filterKey}:${grouping}:${period}:sec:${secondaryMultiplier}`,
+  muscleTrendInsight: (filterKey: string, grouping: string, period: string, secondaryMultiplier: number = 0.5, nowTs: number = 0) =>
+    `muscleTrendInsight:${VERSION}:${filterKey}:${grouping}:${period}:sec:${secondaryMultiplier}:now:${nowTs}`,
   
-  plateauAnalysis: (filterKey: string) => `plateauAnalysis:${VERSION}:${filterKey}`,
+  plateauAnalysis: (filterKey: string, weightUnit: string = 'kg', trendMode: string = 'reactive') => `plateauAnalysis:${VERSION}:${filterKey}:${weightUnit}:${trendMode}`,
   
-  prTrend: (filterKey: string, rangeMode: string, aggregationMode: string) => 
-    `prTrend:${VERSION}:${filterKey}:${rangeMode}:${aggregationMode}`,
+  prTrend: (filterKey: string, rangeMode: string, aggregationMode: string, nowTs: number = 0) => 
+    `prTrend:${VERSION}:${filterKey}:${rangeMode}:${aggregationMode}:now:${nowTs}`,
   
-  intensityEvolution: (filterKey: string, rangeMode: string, aggregationMode: string) => 
-    `intensityEvolution:${VERSION}:${filterKey}:${rangeMode}:${aggregationMode}`,
+  intensityEvolution: (filterKey: string, rangeMode: string, aggregationMode: string, nowTs: number = 0) => 
+    `intensityEvolution:${VERSION}:${filterKey}:${rangeMode}:${aggregationMode}:now:${nowTs}`,
   
-  intensityInsight: (filterKey: string, rangeMode: string) => 
-    `intensityInsight:${VERSION}:${filterKey}:${rangeMode}`,
+  intensityInsight: (filterKey: string, rangeMode: string, nowTs: number = 0) => 
+    `intensityInsight:${VERSION}:${filterKey}:${rangeMode}:now:${nowTs}`,
   
-  topExercisesBar: (filterKey: string, mode: string) => 
-    `topExercisesBar:${VERSION}:${filterKey}:${mode}`,
+  topExercisesBar: (filterKey: string, mode: string, nowTs: number = 0) => 
+    `topExercisesBar:${VERSION}:${filterKey}:${mode}:now:${nowTs}`,
   
-  topExercisesInsight: (filterKey: string, mode: string, barKey: string) => 
-    `topExercisesInsight:${VERSION}:${filterKey}:${mode}:${barKey}`,
+  topExercisesInsight: (filterKey: string, mode: string, barKey: string, nowTs: number = 0) => 
+    `topExercisesInsight:${VERSION}:${filterKey}:${mode}:${barKey}:now:${nowTs}`,
   
-  topExercisesOverTime: (filterKey: string, rangeMode: string, aggregationMode: string, namesKey: string) => 
-    `topExercisesOverTime:${VERSION}:${filterKey}:${rangeMode}:${aggregationMode}:${namesKey}`,
+  topExercisesOverTime: (filterKey: string, rangeMode: string, aggregationMode: string, namesKey: string, nowTs: number = 0) => 
+    `topExercisesOverTime:${VERSION}:${filterKey}:${rangeMode}:${aggregationMode}:${namesKey}:now:${nowTs}`,
   
-  volumeDensity: (filterKey: string, rangeMode: string, weightUnit: string) => 
-    `volumeDensity:${VERSION}:${filterKey}:${rangeMode}:${weightUnit}`,
+  volumeDensity: (filterKey: string, rangeMode: string, weightUnit: string, smartMode: string = 'all', nowTs: number = 0) => 
+    `volumeDensity:${VERSION}:${filterKey}:${rangeMode}:${weightUnit}:${smartMode}:${nowTs}`,
   
-  dashboardInsights: (filterKey: string) => `dashboardInsights:${VERSION}:${filterKey}`,
+  dashboardInsights: (filterKey: string, nowTs: number = 0) => `dashboardInsights:${VERSION}:${filterKey}:now:${nowTs}`,
+
+  hypertrophyScores: (
+    filterKey: string,
+    period: '7d' | '30d',
+    nowTs: number,
+    trainingLevel: string,
+    secondaryMultiplier: number = 0.5,
+    trendMode: string = 'reactive'
+  ) => `hypertrophyScores:${VERSION}:${filterKey}:${period}:${nowTs}:${trainingLevel}:sec:${secondaryMultiplier}:trend:${trendMode}`,
   
   windowedWorkoutSets: (filterKey: string, rangeMode: string) =>
     `windowedWorkoutSets:${VERSION}:${filterKey}:${rangeMode}`,
@@ -103,9 +112,9 @@ export const muscleCacheKeys = {
  * Flex View computations
  */
 export const flexCacheKeys = {
-  streakInfo: (filterKey: string) => `streakInfo:${VERSION}:${filterKey}`,
+  streakInfo: (filterKey: string, nowTs: number = 0) => `streakInfo:${VERSION}:${filterKey}:now:${nowTs}`,
   
-  prInsights: (filterKey: string) => `prInsights:${VERSION}:${filterKey}`,
+  prInsights: (filterKey: string, nowTs: number = 0) => `prInsights:${VERSION}:${filterKey}:now:${nowTs}`,
   
   flexStats: (filterKey: string) => `flexStats:${VERSION}:${filterKey}`,
   

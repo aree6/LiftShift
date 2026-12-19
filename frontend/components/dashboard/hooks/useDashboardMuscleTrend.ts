@@ -37,13 +37,16 @@ export const useDashboardMuscleTrend = (args: {
 } => {
   const { fullData, assetsMap, assetsLowerMap, muscleGrouping, musclePeriod, effectiveNow, filterCacheKey, secondarySetMultiplier } = args;
 
-  const muscleSeriesGroups = useMemo(() => {
+  const activeMuscleSeries = useMemo(() => {
     if (!assetsMap) return { data: [], keys: [] as string[] } as { data: any[]; keys: string[] };
-    const cacheKey = dashboardCacheKeys.muscleSeries(filterCacheKey, 'groups', secondarySetMultiplier);
+    const useGroups = muscleGrouping === 'groups';
+    const cacheKey = dashboardCacheKeys.muscleSeries(filterCacheKey, muscleGrouping, secondarySetMultiplier);
     const base = computationCache.getOrCompute(
       cacheKey,
       fullData,
-      () => getMuscleVolumeTimeSeries(fullData, assetsMap, 'weekly', secondarySetMultiplier),
+      () => (useGroups
+        ? getMuscleVolumeTimeSeries(fullData, assetsMap, 'weekly', secondarySetMultiplier)
+        : getMuscleVolumeTimeSeriesDetailed(fullData, assetsMap, 'weekly', secondarySetMultiplier)),
       { ttl: 10 * 60 * 1000 }
     );
 
@@ -62,53 +65,26 @@ export const useDashboardMuscleTrend = (args: {
     };
 
     return downsampleRollingWeeklySeries(windowed as any);
-  }, [fullData, assetsMap, musclePeriod, effectiveNow, filterCacheKey, secondarySetMultiplier]);
+  }, [fullData, assetsMap, muscleGrouping, musclePeriod, effectiveNow, filterCacheKey, secondarySetMultiplier]);
 
-  const muscleSeriesMuscles = useMemo(() => {
-    if (!assetsMap) return { data: [], keys: [] as string[] } as { data: any[]; keys: string[] };
-    const cacheKey = dashboardCacheKeys.muscleSeries(filterCacheKey, 'muscles', secondarySetMultiplier);
-    const base = computationCache.getOrCompute(
-      cacheKey,
-      fullData,
-      () => getMuscleVolumeTimeSeriesDetailed(fullData, assetsMap, 'weekly', secondarySetMultiplier),
-      { ttl: 10 * 60 * 1000 }
-    );
-
-    if (musclePeriod === 'all') {
-      return downsampleRollingWeeklySeries(base as any);
-    }
-
-    const windowStart = getRollingWindowStartForMode(
-      musclePeriod === 'yearly' ? 'yearly' : musclePeriod === 'weekly' ? 'weekly' : 'monthly',
-      effectiveNow
-    );
-    const windowStartTs = windowStart ? windowStart.getTime() : null;
-    const windowed = {
-      data: windowStartTs ? (base.data || []).filter((row: any) => (typeof row?.timestamp === 'number' ? row.timestamp : 0) >= windowStartTs) : (base.data || []),
-      keys: base.keys || [],
-    };
-
-    return downsampleRollingWeeklySeries(windowed as any);
-  }, [fullData, assetsMap, musclePeriod, effectiveNow, filterCacheKey, secondarySetMultiplier]);
-
-  const trendData = muscleGrouping === 'groups' ? muscleSeriesGroups.data : muscleSeriesMuscles.data;
+  const trendData = activeMuscleSeries.data;
 
   const trendKeys = useMemo(() => {
     const totals: Record<string, number> = {};
-    const keys = muscleGrouping === 'groups' ? muscleSeriesGroups.keys : muscleSeriesMuscles.keys;
+    const keys = activeMuscleSeries.keys;
     trendData.forEach((row: any) => {
       keys.forEach((k: string) => {
         totals[k] = (totals[k] || 0) + (row[k] || 0);
       });
     });
     return [...keys].sort((a, b) => (totals[b] || 0) - (totals[a] || 0)).slice(0, 6);
-  }, [trendData, muscleGrouping, muscleSeriesGroups.keys, muscleSeriesMuscles.keys]);
+  }, [trendData, activeMuscleSeries.keys]);
 
   const muscleTrendInsight = useMemo(() => {
     if (!assetsMap || !assetsLowerMap) return null;
     if (!trendKeys || trendKeys.length === 0) return null;
 
-    const cacheKey = dashboardCacheKeys.muscleTrendInsight(filterCacheKey, muscleGrouping, musclePeriod, secondarySetMultiplier);
+    const cacheKey = dashboardCacheKeys.muscleTrendInsight(filterCacheKey, muscleGrouping, musclePeriod, secondarySetMultiplier, effectiveNow.getTime());
     return computationCache.getOrCompute(
       cacheKey,
       fullData,
@@ -119,51 +95,40 @@ export const useDashboardMuscleTrend = (args: {
         const prevStart = startOfDay(subDays(currStart, days));
         const prevEnd = endOfDay(subDays(currStart, 1));
 
-        const getWorkoutCountBetween = (start: Date, end: Date) => {
-          const sessions = new Set<string>();
-          for (const s of fullData) {
-            if (isWarmupSet(s)) continue;
-            const d = s.parsedDate;
-            if (!d) continue;
-            if (d < start || d > end) continue;
-            const key = getSessionKey(s);
-            if (!key) continue;
-            sessions.add(key);
+        const useGroups = muscleGrouping === 'groups';
+        const currSessions = new Set<string>();
+        const prevSessions = new Set<string>();
+        const currTotals = new Map<string, number>();
+        const prevTotals = new Map<string, number>();
+        const addTo = (totals: Map<string, number>, k: string, v: number) =>
+          totals.set(k, (totals.get(k) || 0) + v);
+
+        // Single full-history pass computes session counts + muscle totals for
+        // the current and previous comparison windows together (was 4 scans).
+        for (const s of fullData) {
+          if (isWarmupSet(s)) continue;
+          const d = s.parsedDate;
+          if (!d) continue;
+          const inCurr = d >= currStart && d <= now;
+          const inPrev = d >= prevStart && d <= prevEnd;
+          if (!inCurr && !inPrev) continue;
+
+          const key = getSessionKey(s);
+          if (inCurr && key) currSessions.add(key);
+          if (inPrev && key) prevSessions.add(key);
+
+          const name = s.exercise_title || '';
+          const asset = assetsMap.get(name) || assetsLowerMap.get(name.toLowerCase());
+          if (!asset) continue;
+          const contributions = getMuscleContributionsFromAsset(asset, useGroups, { secondarySetMultiplier });
+          for (const c of contributions) {
+            if (inCurr) addTo(currTotals, c.muscle, c.sets);
+            if (inPrev) addTo(prevTotals, c.muscle, c.sets);
           }
-          return sessions.size;
-        };
+        }
 
         const minWorkoutsRequired = 2;
-        const currWorkouts = getWorkoutCountBetween(currStart, now);
-        const prevWorkouts = getWorkoutCountBetween(prevStart, prevEnd);
-        if (currWorkouts < minWorkoutsRequired || prevWorkouts < minWorkoutsRequired) return null;
-
-        const useGroups = muscleGrouping === 'groups';
-
-        const computeTotals = (start: Date, end: Date) => {
-          const totals = new Map<string, number>();
-          const add = (k: string, v: number) => totals.set(k, (totals.get(k) || 0) + v);
-
-          for (const s of fullData) {
-            if (isWarmupSet(s)) continue;
-            const d = s.parsedDate;
-            if (!d) continue;
-            if (d < start || d > end) continue;
-            const name = s.exercise_title || '';
-            const asset = assetsMap.get(name) || assetsLowerMap.get(name.toLowerCase());
-            if (!asset) continue;
-
-            const contributions = getMuscleContributionsFromAsset(asset, useGroups, { secondarySetMultiplier });
-            for (const c of contributions) {
-              add(c.muscle, c.sets);
-            }
-          }
-
-          return totals;
-        };
-
-        const currTotals = computeTotals(currStart, now);
-        const prevTotals = computeTotals(prevStart, prevEnd);
+        if (currSessions.size < minWorkoutsRequired || prevSessions.size < minWorkoutsRequired) return null;
 
         const totalLast = trendKeys.reduce((acc, k) => acc + (currTotals.get(k) || 0), 0);
         const totalPrev = trendKeys.reduce((acc, k) => acc + (prevTotals.get(k) || 0), 0);

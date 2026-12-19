@@ -3,7 +3,7 @@ import { getMonth } from 'date-fns';
 
 import type { DailySummary, WorkoutSet } from '../../../types';
 import { getDailySummaries } from '../../../utils/analysis/core';
-import { countSets, isWarmupSet } from '../../../utils/analysis/classification';
+import { getWeeklyVolumeSetWeight, isWarmupSet } from '../../../utils/analysis/classification';
 import { getSessionKey } from '../../../utils/date/dateUtils';
 import { getDisplayVolume } from '../../../utils/format/volumeDisplay';
 import { normalizeMuscleGroup, type NormalizedMuscleGroup } from '../../../utils/muscle/analytics';
@@ -45,9 +45,11 @@ export const useFlexStats = ({
     let totalVolumeKg = 0;
     let totalReps = 0;
     let totalDuration = 0;
+    let totalSets = 0;
     const sessions = new Set<string>();
     const exerciseCounts = new Map<string, number>();
     const muscleGroups = new Map<NormalizedMuscleGroup, number>();
+    const monthlyWorkoutsByYear = new Map<number, Map<number, Set<string>>>();
     const assetCache = new Map<string, ReturnType<ExerciseAssetLookup['getAsset']>>();
 
     const getAssetForExercise = (name: string): ReturnType<ExerciseAssetLookup['getAsset']> | undefined => {
@@ -62,6 +64,7 @@ export const useFlexStats = ({
       if (isWarmupSet(set)) continue;
       totalVolumeKg += (set.weight_kg || 0) * (set.reps || 0);
       totalReps += set.reps || 0;
+      totalSets += getWeeklyVolumeSetWeight(set);
 
       const sessionKey = getSessionKey(set);
       if (sessionKey) sessions.add(sessionKey);
@@ -72,6 +75,22 @@ export const useFlexStats = ({
       }
 
       if (set.parsedDate) {
+        if (sessionKey) {
+          const year = set.parsedDate.getFullYear();
+          const month = getMonth(set.parsedDate);
+          let yearMap = monthlyWorkoutsByYear.get(year);
+          if (!yearMap) {
+            yearMap = new Map();
+            monthlyWorkoutsByYear.set(year, yearMap);
+          }
+          let monthSet = yearMap.get(month);
+          if (!monthSet) {
+            monthSet = new Set();
+            yearMap.set(month, monthSet);
+          }
+          monthSet.add(sessionKey);
+        }
+
         const asset = getAssetForExercise(exerciseName);
         if (asset) {
           const primaryMuscle = normalizeMuscleGroup(asset.primary_muscle);
@@ -114,28 +133,6 @@ export const useFlexStats = ({
       });
 
     const selectedYear = effectiveNow.getFullYear();
-    const monthlyWorkoutsByYear = new Map<number, Map<number, Set<string>>>();
-
-    for (const set of data) {
-      if (isWarmupSet(set)) continue;
-
-      const sessionKey = getSessionKey(set);
-      if (sessionKey && set.parsedDate) {
-        const year = set.parsedDate.getFullYear();
-        const month = getMonth(set.parsedDate);
-
-        if (!monthlyWorkoutsByYear.has(year)) {
-          monthlyWorkoutsByYear.set(year, new Map());
-        }
-        const yearMap = monthlyWorkoutsByYear.get(year)!;
-
-        if (!yearMap.has(month)) {
-          yearMap.set(month, new Set());
-        }
-        yearMap.get(month)!.add(sessionKey);
-      }
-    }
-
     const currentYearMonthlyWorkouts = monthlyWorkoutsByYear.get(selectedYear) || new Map();
     const monthlyData = Array.from({ length: 12 }, (_, idx) => ({
       month: idx,
@@ -150,7 +147,7 @@ export const useFlexStats = ({
     return {
       totalVolume: getDisplayVolume(totalVolumeKg, weightUnit, { round: 'int' }),
       totalVolumeKg,
-      totalSets: countSets(data),
+      totalSets,
       totalReps,
       totalDuration,
       totalWorkouts: sessions.size,

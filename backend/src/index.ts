@@ -18,46 +18,123 @@ const app = express();
 // Browser-based caching is primary. This wrapper dedups concurrent requests and
 // keeps successful responses for a short TTL so sequential repeats (refresh,
 // second tab, retry) don't replay full-history upstream fetches. Failures are
-// never cached, so errors don't stick. Hits are deep-cloned so downstream
-// handlers can't mutate the cached arrays in place and pollute later callers.
+// never cached, so errors don't stick.
+//
+// Cached values are treated as immutable by route handlers (they only destructure
+// and res.json them). Skipping deep-clone on hits avoids re-walking/copying MBs
+// of set arrays on every repeat sync; routes store only the mapped sets + counts
+// rather than duplicating the raw upstream workout arrays in the cache.
 const inFlightRequests = new Map<string, Promise<unknown>>();
-const completedResponses = new Map<string, { at: number; value: unknown }>();
+const completedResponses = new Map<string, { at: number; bytes: number; value: unknown }>();
 const CACHE_TTL_MS = 60_000;
-// Full-sync payloads are MBs (raw + mapped arrays); keep the entry cap small
-// so a burst of distinct users can't pin GBs for the full TTL.
+// Full-sync payloads are MBs; keep the entry cap small so a burst of distinct
+// users can't pin GBs for the full TTL.
 const CACHE_MAX_ENTRIES = 50;
+// Byte budget (estimated from the JSON representation) so the entry cap
+// alone cannot pin hundreds of MB of full-history payloads on a small
+// instance. Oversized results are returned to the caller but not cached.
+const CACHE_MAX_ENTRY_BYTES = 16 * 1024 * 1024;
+const CACHE_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+// Bound how many distinct cache misses compute at once. Deduped waiters on
+// the same key share the single in-flight slot and do not consume another.
+const CACHE_MAX_CONCURRENT_COMPUTES = 4;
 
-const cloneCachedValue = <T>(value: T): T => {
-  if (typeof structuredClone === 'function') return structuredClone(value);
-  return JSON.parse(JSON.stringify(value)) as T;
+let cachedBytes = 0;
+let activeCacheComputes = 0;
+const cacheComputeWaiters: Array<() => void> = [];
+
+const estimateCacheBytes = (value: unknown): number => {
+  try {
+    const json = JSON.stringify(value);
+    return json == null ? Number.POSITIVE_INFINITY : json.length;
+  } catch {
+    // Unserializable values are not cached.
+    return Number.POSITIVE_INFINITY;
+  }
+};
+
+const deleteCachedEntry = (key: string): void => {
+  const entry = completedResponses.get(key);
+  if (!entry) return;
+  completedResponses.delete(key);
+  cachedBytes = Math.max(0, cachedBytes - entry.bytes);
+};
+
+const purgeExpiredCacheEntries = (now: number): void => {
+  for (const [key, entry] of completedResponses) {
+    if (now - entry.at >= CACHE_TTL_MS) deleteCachedEntry(key);
+  }
+};
+
+const evictCacheOverflow = (): void => {
+  while (
+    completedResponses.size > CACHE_MAX_ENTRIES ||
+    cachedBytes > CACHE_MAX_TOTAL_BYTES
+  ) {
+    const oldest = completedResponses.keys().next();
+    if (oldest.done) break;
+    deleteCachedEntry(oldest.value);
+  }
+};
+
+// Slot transfer semaphore: releasing hands the slot directly to the next
+// waiter (count unchanged), so a fresh caller racing the woken waiter
+// cannot push the count above the cap.
+const acquireCacheComputeSlot = async (): Promise<void> => {
+  if (activeCacheComputes < CACHE_MAX_CONCURRENT_COMPUTES) {
+    activeCacheComputes += 1;
+    return;
+  }
+  await new Promise<void>((resolve) => {
+    cacheComputeWaiters.push(resolve);
+  });
+};
+
+const releaseCacheComputeSlot = (): void => {
+  const next = cacheComputeWaiters.shift();
+  if (next) {
+    next();
+  } else {
+    activeCacheComputes = Math.max(0, activeCacheComputes - 1);
+  }
 };
 
 const getCachedResponse = async <T>(key: string, compute: () => Promise<T>): Promise<T> => {
   const now = Date.now();
+  purgeExpiredCacheEntries(now);
   const hit = completedResponses.get(key);
   if (hit && now - hit.at < CACHE_TTL_MS) {
-    // LRU touch.
+    // LRU touch (expiry timestamp is intentionally not refreshed).
     completedResponses.delete(key);
     completedResponses.set(key, hit);
-    return cloneCachedValue(hit.value as T);
+    return hit.value as T;
   } else if (hit) {
-    completedResponses.delete(key);
+    deleteCachedEntry(key);
   }
 
   const existing = inFlightRequests.get(key);
   if (existing) return existing as Promise<T>;
 
-  const promise = compute().then(
-    (value) => {
-      completedResponses.set(key, { at: Date.now(), value });
-      if (completedResponses.size > CACHE_MAX_ENTRIES) {
-        const oldest = completedResponses.keys().next();
-        if (!oldest.done) completedResponses.delete(oldest.value);
+  const promise = (async (): Promise<T> => {
+    await acquireCacheComputeSlot();
+    try {
+      return await compute();
+    } finally {
+      releaseCacheComputeSlot();
+    }
+  })().then((value) => {
+      const insertedAt = Date.now();
+      purgeExpiredCacheEntries(insertedAt);
+      // A concurrent/duplicate completion for this key may already exist;
+      // replace its accounting instead of double-counting bytes.
+      deleteCachedEntry(key);
+      const bytes = estimateCacheBytes(value);
+      if (bytes <= CACHE_MAX_ENTRY_BYTES) {
+        completedResponses.set(key, { at: insertedAt, bytes, value });
+        cachedBytes += bytes;
+        evictCacheOverflow();
       }
       return value;
-    },
-    (err) => {
-      throw err;
     },
   ).finally(() => {
     inFlightRequests.delete(key);
@@ -73,7 +150,9 @@ const getCachedResponse = async <T>(key: string, compute: () => Promise<T>): Pro
 app.set('trust proxy', 1);
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '1mb' }));
+// Body parsing is scoped to the API routes below (after the PostHog proxies)
+// so proxied analytics POST bodies pass through untouched instead of being
+// consumed/rejected by express.json's 1 MB limit.
 
 // Minimal security headers (API backend, no static content).
 // No helmet dependency needed for these three.
@@ -242,6 +321,7 @@ app.options(`${posthogStaticPath}/{*splat}`, (req, res) => {
 app.use(posthogStaticPath, posthogAssetProxy);
 app.use(posthogProxyPath, posthogProxy);
 
+app.use('/api', express.json({ limit: '1mb' }));
 app.use('/api/hevy', createHevyRouter({ loginLimiter, requireAuthTokenHeader, getCachedResponse }));
 app.use('/api/hevy', createHevyProRouter({ loginLimiter: hevyProLimiter, getCachedResponse }));
 app.use('/api/lyfta', createLyftaRouter({ loginLimiter: lyftaLimiter, getCachedResponse }));

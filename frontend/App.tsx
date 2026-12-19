@@ -6,20 +6,19 @@ import { WorkoutSet } from './types';
 import { Tab } from './app/navigation';
 import { AppOnboardingLayer } from './components/app/AppOnboardingLayer';
 import { AppLoadingOverlay } from './components/app/AppLoadingOverlay';
-import { UserPreferencesModal } from './components/modals/userPreferences/UserPreferencesModal';
-import { BuyMeACoffeeModal } from './components/modals/buyMeACoffee/BuyMeACoffeeModal';
+import { UserPreferencesModal, BuyMeACoffeeModal } from './components/modals/preloadableModals';
 import { ToastProvider, useToast } from './components/ui/ToastProvider';
 import type { OnboardingFlow } from './app/onboarding/types';
 import { getEffectiveNowFromWorkoutData } from './utils/date/dateUtils';
 import { getDataSourceChoice, getSetupComplete } from './utils/storage/dataSourceStorage';
 import { clearCacheAndRestart as clearCacheAndRestartNow, forceRefreshAndRelogin as forceRefreshNow } from './app/state';
-import { usePrefetchHeavyViews } from './app/navigation';
+import { usePrefetchHeavyViews, usePrefetchAppModals } from './app/navigation';
 import { useStartupAutoLoad } from './app/startup';
 import { usePlatformDeepLink } from './app/navigation';
 import { useAppAuth } from './hooks/auth';
 import { useAppNavigation } from './hooks/app';
 import { useAppCalendarFilters } from './hooks/app';
-import { useAppPreferences } from './hooks/app';
+import { useAppPreferences, getDataAgeInfo } from './hooks/app';
 import { AppFilterControls } from './app/ui';
 import { AppShell } from './app/ui';
 import { useAppSideEffects } from './app/state';
@@ -33,6 +32,7 @@ import { computationCache } from './utils/storage/computationCache';
 import { flexCacheKeys } from './utils/storage/cacheKeys';
 import { createFingerprintMatcher } from './utils/exercise/exerciseFingerprint';
 import { resolveDarkBgByMode, resolveLightBg } from './src/assets/images/misc/bgConfig';
+import { ModalSkeleton } from './components/modals/ui/ModalSkeleton';
 
 const CHUNK_RELOAD_AT_KEY = 'liftshift_chunk_reload_at';
 const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
@@ -180,6 +180,7 @@ const App: React.FC = () => {
   const [dataSource, setDataSource] = useState(() => getDataSourceChoice());
   const [preferencesModalOpen, setPreferencesModalOpen] = useState(false);
   const [showBmcModal, setShowBmcModal] = useState(false);
+  const bmcTimerTriggeredRef = useRef(false);
   const [bgLoaded, setBgLoaded] = useState(false);
 
   // Stable refs declared up-front so data callbacks below keep a fixed identity
@@ -218,12 +219,16 @@ const App: React.FC = () => {
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    if (mode === 'light' && showTransparency) {
+    // LandingPage manages data-show-bg while mounted, but its unmount cleanup
+    // deletes it; re-assert from App whenever the onboarding step changes so
+    // the light-mode dashboard keeps its background image without a theme toggle.
+    const isLandingVisible = onboarding?.step === 'platform';
+    if ((mode === 'light' && showTransparency) || isLandingVisible) {
       root.dataset.showBg = 'true';
     } else {
       delete root.dataset.showBg;
     }
-  }, [mode, showTransparency]);
+  }, [mode, showTransparency, onboarding?.step]);
 
   const mergeDatasets = useCallback(
     (datasets: Partial<Record<'hevy' | 'lyfta' | 'strong' | 'other' | 'motra', WorkoutSet[]>>): WorkoutSet[] => {
@@ -374,6 +379,18 @@ const App: React.FC = () => {
     clearInitialMuscleForAnalysis,
   } = useAppNavigation();
 
+  // One parsedData scan feeds calendar effective-now, data-age staleness and
+  // the latest-workout timestamp (was previously repeated across 3-4 memos/effects).
+  const { calendarEffectiveNow, dataAgeInfo, latestDataTs } = useMemo(() => {
+    const dataBasedNow = getEffectiveNowFromWorkoutData(parsedData, new Date(0));
+    const latestTs = dataBasedNow.getTime() > 0 ? dataBasedNow.getTime() : 0;
+    return {
+      calendarEffectiveNow: latestTs > 0 ? dataBasedNow : new Date(),
+      dataAgeInfo: getDataAgeInfo(dataBasedNow),
+      latestDataTs: latestTs,
+    };
+  }, [parsedData]);
+
   const {
     selectedMonth,
     selectedDay,
@@ -396,11 +413,7 @@ const App: React.FC = () => {
     clearAllFilters,
   } = useAppCalendarFilters({
     parsedData,
-    effectiveNow: useMemo(() => {
-      // Always use actual current date for calendar
-      const dataBasedNow = getEffectiveNowFromWorkoutData(parsedData, new Date(0));
-      return dataBasedNow.getTime() > 0 ? dataBasedNow : new Date();
-    }, [parsedData]),
+    effectiveNow: calendarEffectiveNow,
   });
 
   // Stable data-ingest callbacks so useAppAuth/useStartupAutoLoad handler memos
@@ -452,6 +465,9 @@ const App: React.FC = () => {
     handleLyfatSyncSaved,
     handleLyfatLogin,
     processFile,
+    setHevyLoginError,
+    setLyfatLoginError,
+    setCsvImportError,
     clearHevyLoginError,
     clearLyfatLoginError,
     clearCsvImportError,
@@ -466,16 +482,20 @@ const App: React.FC = () => {
 
   usePlatformDeepLink({ location, navigate, setOnboarding, platformQueryConsumedRef });
   useAppSideEffects({ onboardingIntent: onboarding?.intent ?? null, dataSource, location });
-  usePrefetchHeavyViews();
+  // Only warm the heavy tab chunks once the app shell with data is actually
+  // in use. Prefetching on the landing hero downloaded every tab bundle
+  // (including charts) for visitors who never open the app.
+  usePrefetchHeavyViews(parsedData.length > 0 && onboarding === null);
+  usePrefetchAppModals(parsedData.length > 0 && onboarding === null);
 
   useStartupAutoLoad({
     parsedData,
     setOnboarding,
     setDataSource,
     setParsedData: handleStartupData,
-    setHevyLoginError: clearHevyLoginError,
-    setLyfatLoginError: clearLyfatLoginError,
-    setCsvImportError: clearCsvImportError,
+    setHevyLoginError,
+    setLyfatLoginError,
+    setCsvImportError,
     setIsAnalyzing,
     isAnalyzing,
     setLoadingKind,
@@ -483,7 +503,7 @@ const App: React.FC = () => {
     finishProgress,
   });
 
-  const { filteredEffectiveNow, calendarEffectiveNow, dataAgeInfo, dailySummaries, exerciseStats } = useAppDerivedData({
+  const { filteredEffectiveNow, dailySummaries, exerciseStats } = useAppDerivedData({
     parsedData,
     filteredData,
     filterCacheKey,
@@ -503,6 +523,11 @@ const App: React.FC = () => {
     effectiveNow: filteredEffectiveNow,
     weightUnit,
     secondarySetMultiplier,
+    exerciseTrendMode,
+    // Filter changes come from the globally-shared header controls; don't
+    // spend background compute warming the Dashboard while another tab is
+    // actively being used (it warms on return instead).
+    enabled: activeTab === Tab.DASHBOARD,
   });
 
   // Track last auto-filtered max timestamp to prevent re-triggering (refs declared at top).
@@ -522,26 +547,21 @@ const App: React.FC = () => {
     if (hasActiveCalendarFilter) return; // Don't override user filter
     if (parsedData.length === 0) return; // Wait for data
     
-    // Find actual min/max dates from data
-    let minTs = Number.POSITIVE_INFINITY;
-    let maxTs = 0;
-    for (const s of parsedData) {
-      if (!s.parsedDate) continue;
-      const ts = s.parsedDate.getTime();
-      if (ts < minTs) minTs = ts;
-      if (ts > maxTs) maxTs = ts;
-    }
-    
+    if (!minDate || !maxDate) return;
+    // Range bounds already computed from the same parsedData in useAppCalendarFilters
+    // (day-normalized the same way the filter applies them).
+    const maxKey = maxDate.getTime();
+
     // Only auto-filter if we haven't filtered this exact max timestamp before
     // This handles: new uploads (different timestamp), clears (ref survives), reloads
-    if (!Number.isFinite(minTs) || maxTs <= 0 || lastAutoFilteredMaxTs.current === maxTs) return;
-    
-    lastAutoFilteredMaxTs.current = maxTs;
+    if (lastAutoFilteredMaxTs.current === maxKey) return;
+
+    lastAutoFilteredMaxTs.current = maxKey;
     setSelectedRange({ 
-      start: new Date(minTs), 
-      end: new Date(maxTs) 
+      start: minDate, 
+      end: maxDate 
     });
-  }, [dataAgeInfo?.isStale, hasActiveCalendarFilter, parsedData]);
+  }, [dataAgeInfo?.isStale, hasActiveCalendarFilter, minDate, maxDate]);
 
   const filterControls = useMemo(
     () => (
@@ -608,13 +628,7 @@ const App: React.FC = () => {
 
     if (dataAgeShownRef.current) return;
 
-    let latestMs = 0;
-    for (const s of parsedData) {
-      if (s.parsedDate) {
-        const ts = s.parsedDate.getTime();
-        if (ts > latestMs) latestMs = ts;
-      }
-    }
+    const latestMs = latestDataTs;
 
     if (latestMs > 0) {
       const msAgo = Date.now() - latestMs;
@@ -688,7 +702,7 @@ const App: React.FC = () => {
          }
        };
     }
-  }, [parsedData, showColdStartOverlay, onboarding?.intent, filterCacheKey]);
+  }, [latestDataTs, showColdStartOverlay, onboarding?.intent, filterCacheKey]);
 
   useEffect(() => {
     if (onboarding?.intent === 'initial') return;
@@ -732,6 +746,8 @@ const App: React.FC = () => {
       return;
     }
 
+    if (bmcTimerTriggeredRef.current) return;
+
     try {
       const sessionCount = parseInt(localStorage.getItem('bmc_session_count') || '0', 10);
       if (sessionCount < 3) return;
@@ -744,24 +760,28 @@ const App: React.FC = () => {
       }
     } catch {}
 
+    // Keep one session start time across tab switches; previously every tab
+    // change rewrote bmc_session_start and restarted the 120s countdown.
+    let sessionStart = Date.now();
     try {
-      localStorage.setItem('bmc_session_start', String(Date.now()));
+      const existing = Number(localStorage.getItem('bmc_session_start') || '0');
+      if (Number.isFinite(existing) && existing > 0) {
+        sessionStart = existing;
+      } else {
+        localStorage.setItem('bmc_session_start', String(sessionStart));
+      }
     } catch {}
 
-    const interval = setInterval(() => {
-      try {
-        const sessionStart = localStorage.getItem('bmc_session_start');
-        if (!sessionStart) return;
-        const elapsed = Date.now() - parseInt(sessionStart, 10);
-        if (elapsed >= 120 * 1000) {
-          clearInterval(interval);
-          setShowBmcModal(true);
-          trackEvent('bmc_modal_open', { trigger: 'session_120s' });
-        }
-      } catch {}
-    }, 1000);
+    // Single timeout to the deadline instead of polling localStorage every second.
+    const remaining = Math.max(0, 120 * 1000 - (Date.now() - sessionStart));
+    const timer = window.setTimeout(() => {
+      if (bmcTimerTriggeredRef.current) return;
+      bmcTimerTriggeredRef.current = true;
+      setShowBmcModal(true);
+      trackEvent('bmc_modal_open', { trigger: 'session_120s' });
+    }, remaining);
 
-    return () => clearInterval(interval);
+    return () => window.clearTimeout(timer);
   }, [activeTab, onboarding]);
 
   return (
@@ -853,40 +873,54 @@ const App: React.FC = () => {
       />
         )}
 
-      <UserPreferencesModal
-        isOpen={preferencesModalOpen}
-        onClose={() => setPreferencesModalOpen(false)}
-        weightUnit={weightUnit}
-        onWeightUnitChange={setWeightUnit}
-        bodyMapGender={bodyMapGender}
-        onBodyMapGenderChange={setBodyMapGender}
-        themeMode={mode}
-        onThemeModeChange={setMode}
-        exerciseTrendMode={exerciseTrendMode}
-        onExerciseTrendModeChange={setExerciseTrendMode}
-        secondarySetMultiplier={secondarySetMultiplier}
-        onSecondarySetMultiplierChange={setSecondarySetMultiplier}
-        font={font}
-        onFontChange={setFont}
-        showTransparency={showTransparency}
-        onShowTransparencyChange={setShowTransparency}
-        darkBgChoice={darkBgChoice}
-        onDarkBgChoiceChange={setDarkBgChoice}
-        lightBgChoice={lightBgChoice}
-        onLightBgChoiceChange={setLightBgChoice}
-      />
+      <React.Suspense fallback={<ModalSkeleton maxWidthClassName="max-w-2xl" label="Loading preferences" />}>
+        <AnimatePresence>
+          {preferencesModalOpen && (
+            <UserPreferencesModal
+              key="preferences-modal"
+              isOpen={preferencesModalOpen}
+              onClose={() => setPreferencesModalOpen(false)}
+              weightUnit={weightUnit}
+              onWeightUnitChange={setWeightUnit}
+              bodyMapGender={bodyMapGender}
+              onBodyMapGenderChange={setBodyMapGender}
+              themeMode={mode}
+              onThemeModeChange={setMode}
+              exerciseTrendMode={exerciseTrendMode}
+              onExerciseTrendModeChange={setExerciseTrendMode}
+              secondarySetMultiplier={secondarySetMultiplier}
+              onSecondarySetMultiplierChange={setSecondarySetMultiplier}
+              font={font}
+              onFontChange={setFont}
+              showTransparency={showTransparency}
+              onShowTransparencyChange={setShowTransparency}
+              darkBgChoice={darkBgChoice}
+              onDarkBgChoiceChange={setDarkBgChoice}
+              lightBgChoice={lightBgChoice}
+              onLightBgChoiceChange={setLightBgChoice}
+            />
+          )}
+        </AnimatePresence>
+      </React.Suspense>
 
-      <BuyMeACoffeeModal
-        isOpen={showBmcModal}
-        onClose={(supporter) => {
-          setShowBmcModal(false);
-          trackEvent(supporter ? 'bmc_supporter_confirm' : 'bmc_modal_close', {});
-          if (supporter) {
-            try { localStorage.setItem('bmc_supporter_cooldown', String(Date.now())); } catch {}
-          }
-          try { localStorage.removeItem('bmc_session_start'); } catch {}
-        }}
-      />
+      <React.Suspense fallback={<ModalSkeleton maxWidthClassName="max-w-lg" label="Loading support dialog" />}>
+        <AnimatePresence>
+          {showBmcModal && (
+            <BuyMeACoffeeModal
+              key="bmc-modal"
+              isOpen={showBmcModal}
+              onClose={(supporter) => {
+                setShowBmcModal(false);
+                trackEvent(supporter ? 'bmc_supporter_confirm' : 'bmc_modal_close', {});
+                if (supporter) {
+                  try { localStorage.setItem('bmc_supporter_cooldown', String(Date.now())); } catch {}
+                }
+                try { localStorage.removeItem('bmc_session_start'); } catch {}
+              }}
+            />
+          )}
+        </AnimatePresence>
+      </React.Suspense>
 
       <AppOnboardingLayer
         onboarding={onboarding}
