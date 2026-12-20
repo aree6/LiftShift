@@ -29,9 +29,9 @@ export const usePrefetchHeavyViews = (enabled = true): void => {
       }
     };
     const scheduleIdle = (cb: () => void, timeout = 2000) =>
-      'requestIdleCallback' in window
+      typeof (window as any).requestIdleCallback === 'function'
         ? (window as any).requestIdleCallback(cb, { timeout })
-        : setTimeout(cb, 300);
+        : setTimeout(cb, 1800);
 
     idleId = scheduleIdle(() => {
       if (cancelled) return;
@@ -68,8 +68,26 @@ export const usePrefetchAppModals = (enabled = true): void => {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
     if (connection?.saveData) return;
 
-    // Small modal chunks: fetch in parallel as soon as the app shell is ready
-    // so opening Update Data / Settings never waits on a chunk.
-    void preloadAppModalComponents();
+    // Small modal chunks: let the dashboard paint and settle first, then warm
+    // the modal chunks in one idle slot. Previously this fired synchronously
+    // in the effect (five chunk evaluations right as the dashboard mounted).
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let idleId: number | null = null;
+    const w = window as any;
+    const run = () => {
+      if (cancelled) return;
+      void preloadAppModalComponents();
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      idleId = w.requestIdleCallback(run, { timeout: 3000 });
+    } else {
+      timer = setTimeout(run, 2500);
+    }
+    return () => {
+      cancelled = true;
+      if (timer != null) clearTimeout(timer);
+      if (idleId != null) w.cancelIdleCallback?.(idleId);
+    };
   }, [enabled]);
 };

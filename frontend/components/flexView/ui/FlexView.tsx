@@ -53,7 +53,7 @@ export const FlexView: React.FC<FlexViewProps> = ({
     setVolumeCardTheme(cardTheme);
   }, [cardTheme]);
 
-  const { assetLookup, exerciseMuscleData } = useFlexAssets();
+  const { assetLookup, exerciseMuscleData, assetsMap } = useFlexAssets();
   const effectiveNow = useMemo(() => now ?? getEffectiveNowFromWorkoutData(data), [now, data]);
 
   // Desktop users get the receipt pair (manifest + ledger) in the dashboard
@@ -76,7 +76,14 @@ export const FlexView: React.FC<FlexViewProps> = ({
     [isDesktop],
   );
 
-  const ytdMuscleHeatmap = useFlexMuscleHeatmap(data, effectiveNow, exerciseMuscleData, secondarySetMultiplier);
+  const ytdMuscleHeatmap = useFlexMuscleHeatmap(
+    data,
+    effectiveNow,
+    exerciseMuscleData,
+    secondarySetMultiplier,
+    filterCacheKey ?? 'all',
+    assetsMap.size,
+  );
   const stats = useFlexStats({
     data,
     weightUnit,
@@ -84,6 +91,8 @@ export const FlexView: React.FC<FlexViewProps> = ({
     assetLookup,
     effectiveNow,
     secondarySetMultiplier,
+    filterCacheKey,
+    assetsVersion: assetsMap.size,
   });
 
   const { streakInfo, prInsights, topPRExercises } = useFlexInsights({

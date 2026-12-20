@@ -5,10 +5,8 @@ import type { WeightUnit } from '../../../utils/storage/localStorage';
 import type { BodyMapGender } from '../../bodyMap/BodyMap';
 import type { GroupedExercise } from '../utils/historySessions';
 import type { ExerciseBestEvent, ExerciseVolumePrEvent } from '../utils/historyViewTypes';
-import { HistoryCardSkeleton } from './HistoryCardSkeleton';
 import { HistoryExerciseHeader } from './HistoryExerciseHeader';
 import { HistorySetList } from './HistorySetList';
-import { LazyRender } from '../../ui/LazyRender';
 import { Reveal } from '../../ui/Reveal';
 import { ExerciseAsset } from '../../../utils/data/exerciseAssets';
 import type { TooltipState } from './HistoryTooltipPortal';
@@ -142,36 +140,30 @@ export const HistoryExerciseCard: React.FC<HistoryExerciseCardProps> = React.mem
   const asset = assetsMap?.get(baseExerciseName);
 
   return (
-    <LazyRender
-      className="w-full"
-      placeholder={<HistoryCardSkeleton minHeight={260} />}
-      rootMargin="400px 0px"
-    >
-      <Reveal className="bg-black/20 border border-slate-700/50 rounded-2xl p-4 sm:p-5 transition-colors flex flex-col h-full" style={{ backgroundColor: 'rgb(var(--panel-rgb) / 0.5)' }}>
-        <HistoryExerciseHeader
-          group={group}
-          asset={asset}
-          sparklineData={sparklineData}
-          exerciseBest={exerciseBest}
-          weightUnit={weightUnit}
-          onExerciseClick={onExerciseClick}
-        />
+    <Reveal className="bg-black/20 border border-slate-700/50 rounded-2xl p-4 sm:p-5 transition-colors flex flex-col h-full" style={{ backgroundColor: 'rgb(var(--panel-rgb) / 0.5)' }}>
+      <HistoryExerciseHeader
+        group={group}
+        asset={asset}
+        sparklineData={sparklineData}
+        exerciseBest={exerciseBest}
+        weightUnit={weightUnit}
+        onExerciseClick={onExerciseClick}
+      />
 
-        <div className="flex gap-4 flex-1 items-stretch">
-          <HistorySetList
-            group={group}
-            insights={insights}
-            macroInsight={macroInsight}
-            prEventsForSession={prEventsForSession}
-            volPrEvent={volPrEvent}
-            volPrAnchorIndex={volPrAnchorIndex}
-            weightUnit={weightUnit}
-            onTooltipToggle={onTooltipToggle}
-            onMouseEnter={onMouseEnter}
-            onClearTooltip={onClearTooltip}
-          />
-        </div>
-      </Reveal>
-    </LazyRender>
+      <div className="flex gap-4 flex-1 items-stretch">
+        <HistorySetList
+          group={group}
+          insights={insights}
+          macroInsight={macroInsight}
+          prEventsForSession={prEventsForSession}
+          volPrEvent={volPrEvent}
+          volPrAnchorIndex={volPrAnchorIndex}
+          weightUnit={weightUnit}
+          onTooltipToggle={onTooltipToggle}
+          onMouseEnter={onMouseEnter}
+          onClearTooltip={onClearTooltip}
+        />
+      </div>
+    </Reveal>
   );
 });

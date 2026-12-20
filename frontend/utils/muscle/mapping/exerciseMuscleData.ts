@@ -4,7 +4,7 @@ import {
   type ExerciseNameResolver,
 } from '../../exercise/exerciseNameResolver';
 import { stripExerciseSourceLabel } from '../../exercise/exerciseSourceLabel';
-import { loadExerciseCatalog } from '../../exercise/exerciseCatalog';
+import { loadExerciseCatalog, normalizeExerciseKey } from '../../exercise/exerciseCatalog';
 
 export interface ExerciseMuscleData {
   name: string;
@@ -14,6 +14,9 @@ export interface ExerciseMuscleData {
 }
 
 let exerciseMuscleCache: Map<string, ExerciseMuscleData> | null = null;
+
+/** Synchronous access to the already-loaded map (null before first load). */
+export const getCachedExerciseMuscleData = (): Map<string, ExerciseMuscleData> | null => exerciseMuscleCache;
 
 export const loadExerciseMuscleData = async (): Promise<Map<string, ExerciseMuscleData>> => {
   if (exerciseMuscleCache) return exerciseMuscleCache;
@@ -55,9 +58,10 @@ const getExerciseResolver = (muscleData: Map<string, ExerciseMuscleData>): Exerc
     return exerciseResolverCache;
   }
   // Create resolver from the canonical names (values, not keys which are lowercased)
-  const canonicalNames = Array.from(new Set(Array.from(muscleData.values()).map((d) => d.name)));
+  const canonicalNames: string[] = [];
   const candidateMuscles = new Map<string, ExerciseNameMuscleInfo>();
-  for (const data of muscleData.values()) {
+  for (const data of new Set(muscleData.values())) {
+    canonicalNames.push(data.name);
     candidateMuscles.set(data.name, {
       primary_muscle: data.primary_muscle,
       secondary_muscle: data.secondary_muscle,
@@ -69,6 +73,8 @@ const getExerciseResolver = (muscleData: Map<string, ExerciseMuscleData>): Exerc
   return exerciseResolverCache;
 };
 
+const lookupResultCache = new WeakMap<Map<string, ExerciseMuscleData>, Map<string, ExerciseMuscleData | null>>();
+
 /**
  * Look up exercise muscle data with fuzzy name matching.
  * This handles variations in exercise names from different CSV sources.
@@ -77,21 +83,40 @@ export const lookupExerciseMuscleData = (
   exerciseTitle: string,
   muscleData: Map<string, ExerciseMuscleData>
 ): ExerciseMuscleData | undefined => {
-  if (!exerciseTitle) return undefined;
+  if (!exerciseTitle || muscleData.size === 0) return undefined;
+
+  let mapCache = lookupResultCache.get(muscleData);
+  if (!mapCache) {
+    mapCache = new Map();
+    lookupResultCache.set(muscleData, mapCache);
+  }
+  if (mapCache.has(exerciseTitle)) {
+    return mapCache.get(exerciseTitle) ?? undefined;
+  }
 
   const normalizedTitle = stripExerciseSourceLabel(exerciseTitle);
 
-  // Try exact lowercase match first (fast path)
-  const exactMatch = muscleData.get(normalizedTitle.toLowerCase());
-  if (exactMatch) return exactMatch;
+  // Try exact lowercase and normalized matches first (fast paths)
+  const exactMatch =
+    muscleData.get(normalizedTitle.toLowerCase()) ??
+    muscleData.get(normalizeExerciseKey(normalizedTitle));
+  if (exactMatch) {
+    mapCache.set(exerciseTitle, exactMatch);
+    return exactMatch;
+  }
 
   // Use fuzzy resolver for non-exact matches
   const resolver = getExerciseResolver(muscleData);
   const resolution = resolver.resolve(normalizedTitle);
 
   if (resolution.method !== 'none' && resolution.name) {
-    return muscleData.get(resolution.name.toLowerCase());
+    const resolved =
+      muscleData.get(resolution.name.toLowerCase()) ??
+      muscleData.get(normalizeExerciseKey(resolution.name));
+    mapCache.set(exerciseTitle, resolved ?? null);
+    return resolved;
   }
 
+  mapCache.set(exerciseTitle, null);
   return undefined;
 };

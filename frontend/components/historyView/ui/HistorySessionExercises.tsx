@@ -5,6 +5,8 @@ import type { BodyMapGender } from '../../bodyMap/BodyMap';
 import type { Session } from '../utils/historySessions';
 import type { ExerciseBestEvent, ExerciseVolumePrEvent } from '../utils/historyViewTypes';
 import { HistoryExerciseCard } from './HistoryExerciseCard';
+import { HistoryCardSkeleton } from './HistoryCardSkeleton';
+import { LazyRender } from '../../ui/LazyRender';
 import { ExerciseAsset } from '../../../utils/data/exerciseAssets';
 import type { TooltipState } from './HistoryTooltipPortal';
 import type { WorkoutSet } from '../../../types';
@@ -50,26 +52,32 @@ export const HistorySessionExercises: React.FC<HistorySessionExercisesProps> = R
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2 animate-in fade-in">
       {session.exercises.map((group) => (
-        <HistoryExerciseCard
+        <LazyRender
           key={`${session.key}:${group.exerciseName}`}
-          sessionKey={session.key}
-          group={group}
-          assetsMap={assetsMap}
-          exerciseMuscleData={exerciseMuscleData}
-          bodyMapGender={bodyMapGender}
-          weightUnit={weightUnit}
-          exerciseVolumeHistory={exerciseVolumeHistory}
-          exerciseBests={exerciseBests}
-          currentBests={currentBests}
-          exerciseVolumePrBests={exerciseVolumePrBests}
-          exerciseHistoricalSets={exerciseHistoricalSets}
-          trainingLevel={trainingLevel}
-          onExerciseClick={onExerciseClick}
-          onTooltipToggle={onTooltipToggle}
-          onMouseEnter={onMouseEnter}
-          onClearTooltip={onClearTooltip}
-          setTooltip={setTooltip}
-        />
+          className="w-full"
+          placeholder={<HistoryCardSkeleton minHeight={260} />}
+          rootMargin="200px 0px"
+        >
+          <HistoryExerciseCard
+            sessionKey={session.key}
+            group={group}
+            assetsMap={assetsMap}
+            exerciseMuscleData={exerciseMuscleData}
+            bodyMapGender={bodyMapGender}
+            weightUnit={weightUnit}
+            exerciseVolumeHistory={exerciseVolumeHistory}
+            exerciseBests={exerciseBests}
+            currentBests={currentBests}
+            exerciseVolumePrBests={exerciseVolumePrBests}
+            exerciseHistoricalSets={exerciseHistoricalSets}
+            trainingLevel={trainingLevel}
+            onExerciseClick={onExerciseClick}
+            onTooltipToggle={onTooltipToggle}
+            onMouseEnter={onMouseEnter}
+            onClearTooltip={onClearTooltip}
+            setTooltip={setTooltip}
+          />
+        </LazyRender>
       ))}
     </div>
   );

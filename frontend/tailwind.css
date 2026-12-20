@@ -14,3 +14,9 @@
 }
 
 @custom-variant pointer-fine (@media (hover: hover) and (pointer: fine));
+
+/* Body-map fills change through inline styles; keep the short color fade
+   declared once in CSS instead of rewriting transition on every SVG path. */
+.body-map-root svg g[id] path {
+  transition: fill 0.15s ease, filter 0.15s ease, stroke 0.15s ease;
+}

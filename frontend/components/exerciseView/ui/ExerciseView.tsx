@@ -6,7 +6,6 @@ import { loadExerciseMuscleData, ExerciseMuscleData, toMuscleVolumeMap } from '.
 import { ExerciseTrendMode, WeightUnit, getSmartFilterMode } from '../../../utils/storage/localStorage';
 import { summarizeExerciseHistory, analyzeExerciseTrendCore, type ExerciseSessionEntry } from '../../../utils/analysis/exerciseTrend';
 import { getRechartsCategoricalTicks, getRechartsTickIndexMap } from '../../../utils/chart/chartEnhancements';
-import { prefetchMuscleData, schedulePrefetch } from '../../../utils/prefetch/prefetchStrategies';
 import { getVolumeThresholds } from '../../../utils/muscle/hypertrophy/muscleParams';
 import { useTrainingLevel } from '../../../hooks/app/useTrainingLevel';
 
@@ -19,6 +18,8 @@ import { ExerciseListPanel } from './ExerciseListPanel';
 import { ExerciseSummaryPanel } from './ExerciseSummaryPanel';
 import { ExerciseProgressChart } from './ExerciseProgressChart';
 import { ExerciseOverviewCard } from './ExerciseOverviewCard';
+import { LazyRender } from '../../ui/LazyRender';
+import { ChartSkeleton } from '../../ui/ChartSkeleton';
 import type { ExerciseMuscleTargets, InactiveReason } from '../utils/exerciseViewTypes';
 import { buildExerciseMuscleTargets, getExerciseSpanDays, getInactiveReason } from '../utils/exerciseViewDerived';
 import { useIsMobile } from '../../insights/useIsMobile';
@@ -151,17 +152,6 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
       .then((m) => { if (mounted) setExerciseMuscleData(m); });
     return () => { mounted = false; };
   }, []);
-
-  // Prefetch Muscle Analysis data when idle on Exercise view
-  useEffect(() => {
-    if (!assetsMap || filteredData.length === 0) return;
-
-    const cancel = schedulePrefetch(() => {
-      prefetchMuscleData(filterCacheKey, filteredData, assetsMap, effectiveNow, secondarySetMultiplier);
-    });
-
-    return cancel;
-  }, [filterCacheKey, filteredData, assetsMap, effectiveNow, secondarySetMultiplier]);
 
   const selectedSessions = useMemo(() => {
     if (!selectedStats) return [] as ExerciseSessionEntry[];
@@ -300,34 +290,46 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
 
       {selectedStats && (
         <>
-          <ExerciseProgressChart
-            selectedStats={selectedStats}
-            selectedSessions={selectedSessions}
-            chartData={chartData}
-            viewMode={viewMode}
-            setViewMode={setViewMode}
-            allAggregationMode={allAggregationMode}
-            weightUnit={weightUnit}
-            isBodyweightLike={isBodyweightLike}
-            showUnilateral={showUnilateral}
-            setShowUnilateral={setShowUnilateral}
-            hasUnilateralChartData={hasUnilateralChartData}
-            sessionsCount={sessionsCount}
-            xTicks={xTicks}
-            tickIndexMap={tickIndexMap}
-          />
-          {isBelowLg && (
-          <div className="lg:hidden">
-            <ExerciseOverviewCard
+          <LazyRender
+            className="w-full"
+            placeholder={<ChartSkeleton className="min-h-[280px] sm:min-h-[322px]" />}
+            rootMargin="100px 0px"
+          >
+            <ExerciseProgressChart
               selectedStats={selectedStats}
-              assetLookup={assetLookup}
-              bodyMapGender={bodyMapGender}
-              selectedExerciseMuscleInfo={selectedExerciseMuscleInfo}
-              selectedExerciseMuscleVolumes={selectedExerciseMuscleVolumes}
-              selectedExerciseMuscleMaxVolume={selectedExerciseMuscleMaxVolume}
-              volumeThresholds={volumeThresholds}
+              selectedSessions={selectedSessions}
+              chartData={chartData}
+              viewMode={viewMode}
+              setViewMode={setViewMode}
+              allAggregationMode={allAggregationMode}
+              weightUnit={weightUnit}
+              isBodyweightLike={isBodyweightLike}
+              showUnilateral={showUnilateral}
+              setShowUnilateral={setShowUnilateral}
+              hasUnilateralChartData={hasUnilateralChartData}
+              sessionsCount={sessionsCount}
+              xTicks={xTicks}
+              tickIndexMap={tickIndexMap}
             />
-          </div>
+          </LazyRender>
+          {isBelowLg && (
+          <LazyRender
+            className="w-full"
+            placeholder={<ChartSkeleton className="min-h-[112px]" />}
+            rootMargin="100px 0px"
+          >
+            <div className="lg:hidden">
+              <ExerciseOverviewCard
+                selectedStats={selectedStats}
+                assetLookup={assetLookup}
+                bodyMapGender={bodyMapGender}
+                selectedExerciseMuscleInfo={selectedExerciseMuscleInfo}
+                selectedExerciseMuscleVolumes={selectedExerciseMuscleVolumes}
+                selectedExerciseMuscleMaxVolume={selectedExerciseMuscleMaxVolume}
+                volumeThresholds={volumeThresholds}
+              />
+            </div>
+          </LazyRender>
           )}
         </>
       )}

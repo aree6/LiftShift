@@ -24,6 +24,7 @@ import { CustomTooltip } from './ExerciseChartTooltip';
 import { StrengthProgressionValueDot } from './StrengthProgressionValueDot';
 import { useTheme } from '../../theme/ThemeProvider';
 import { getLoadProgressionDirection } from '../../../utils/exercise/loadProgression';
+import { useIsMobile } from '../../insights/useIsMobile';
 
 interface ExerciseProgressChartProps {
   selectedStats: ExerciseStats;
@@ -62,6 +63,8 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
   // useState/useEffect/useMemo, violating Rules of Hooks when selection changed).
   const { mode } = useTheme();
   const isDarkMode = mode !== 'light';
+  const isMobile = useIsMobile(768);
+  const shouldAnimate = !isMobile;
   const isLowerWeightBetter = selectedStats
     ? getLoadProgressionDirection(selectedStats.name) === 'lower'
     : false;
@@ -271,7 +274,7 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
           <LazyRender className="w-full h-full" placeholder={<ChartSkeleton className="h-full min-h-[260px]" />}>
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
-                key={`${selectedStats.name}:${viewMode}:${allAggregationMode}:${weightUnit}:${showUnilateral}`}
+                key={`${isMobile ? 'm' : selectedStats.name}:${viewMode}:${allAggregationMode}:${weightUnit}:${showUnilateral}`}
                 data={chartData}
                 margin={{ top: 10, ...RECHARTS_YAXIS_MARGIN, bottom: 0 }}
               >
@@ -355,7 +358,7 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
                       mask="url(#areaTopFadeMaskDef)"
                       dot={false}
                       activeDot={false}
-                      isAnimationActive={true}
+                      isAnimationActive={shouldAnimate}
                       animationDuration={250}
                     />
                     <Line
@@ -379,7 +382,7 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
                         labelPosition="above"
                       />}
                       activeDot={{ r: 5, strokeWidth: 0 }}
-                      isAnimationActive={true}
+                      isAnimationActive={shouldAnimate}
                       animationDuration={250}
                     />
                     <Line
@@ -402,7 +405,7 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
                         labelPosition="below"
                       />}
                       activeDot={{ r: 5, strokeWidth: 0 }}
-                      isAnimationActive={true}
+                      isAnimationActive={shouldAnimate}
                       animationDuration={250}
                     />
                   </>
@@ -417,7 +420,7 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
                       mask="url(#efMask)"
                       dot={false}
                       activeDot={{ r: 5, strokeWidth: 0, fill: '#06b6d4' }}
-                      isAnimationActive={true}
+                      isAnimationActive={shouldAnimate}
                       animationDuration={250}
                       name="Left"
                       connectNulls
@@ -431,7 +434,7 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
                       mask="url(#efMask)"
                       dot={false}
                       activeDot={{ r: 5, strokeWidth: 0, fill: '#8b5cf6' }}
-                      isAnimationActive={true}
+                      isAnimationActive={shouldAnimate}
                       animationDuration={250}
                       name="Right"
                       connectNulls
@@ -448,7 +451,7 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
                   strokeDasharray="4 4"
                   dot={false}
                   activeDot={false}
-                  isAnimationActive={true}
+                  isAnimationActive={shouldAnimate}
                   animationDuration={250}
                 />
               </AreaChart>

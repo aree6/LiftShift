@@ -16,7 +16,8 @@ import { MuscleAnalysisExerciseListPanel } from './MuscleAnalysisExerciseListPan
 import { LifetimeAchievementCard } from './LifetimeAchievementCard';
 import { TooltipData } from '../../ui/Tooltip';
 import { TabSkeleton } from '../../ui/TabSkeleton';
-import { prefetchHistoryData, schedulePrefetch } from '../../../utils/prefetch/prefetchStrategies';
+import { LazyRender } from '../../ui/LazyRender';
+import { ChartSkeleton } from '../../ui/ChartSkeleton';
 import { calculateHypertrophyScoresWithExerciseTrends, HypertrophyScoreResult } from '../../../utils/muscle/hypertrophy/hypertrophyScore';
 import type { MuscleVolumeThresholds } from '../../../utils/muscle/hypertrophy/muscleParams';
 import { computationCache } from '../../../utils/storage/computationCache';
@@ -96,17 +97,6 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     now,
     secondarySetMultiplier,
   });
-
-  // Prefetch History view data when idle on Muscle Analysis
-  useEffect(() => {
-    if (data.length === 0 || !effectiveNow) return;
-
-    const cancel = schedulePrefetch(() => {
-      prefetchHistoryData(filterCacheKey, data, effectiveNow);
-    });
-
-    return cancel;
-  }, [filterCacheKey, data, effectiveNow]);
 
   const {
     muscleVolumes,
@@ -317,34 +307,46 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
 
         {/* Column 3: Exercise List */}
         <div className=" sm:h-full h-[300px] lg:h-full lg:col-start-3 lg:row-start-1 min-h-0 overflow-hidden">
-          <MuscleAnalysisExerciseListPanel
-            contributingExercises={contributingExercises}
-            assetsMap={assetsMap}
-            exerciseMuscleData={exerciseMuscleData}
-            totalSetsInWindow={windowedSelectionBreakdown?.totalSetsInWindow ?? 0}
-            volumeThresholds={volumeThresholds}
-            onExerciseClick={onExerciseClick}
-            bodyMapGender={bodyMapGender}
-            secondarySetMultiplier={secondarySetMultiplier}
-            selectedMuscle={selectedMuscle}
-          />
+          <LazyRender
+            className="h-full w-full"
+            placeholder={<ChartSkeleton className="h-full min-h-[260px]" />}
+            rootMargin="100px 0px"
+          >
+            <MuscleAnalysisExerciseListPanel
+              contributingExercises={contributingExercises}
+              assetsMap={assetsMap}
+              exerciseMuscleData={exerciseMuscleData}
+              totalSetsInWindow={windowedSelectionBreakdown?.totalSetsInWindow ?? 0}
+              volumeThresholds={volumeThresholds}
+              onExerciseClick={onExerciseClick}
+              bodyMapGender={bodyMapGender}
+              secondarySetMultiplier={secondarySetMultiplier}
+              selectedMuscle={selectedMuscle}
+            />
+          </LazyRender>
         </div>
 
         {/* Bottom row: Lifetime Growth Unlocked (columns 2-3) */}
         {lifetimeAchievementData && (
           <div className="h-[300px] lg:h-full lg:col-start-2 lg:col-span-2 lg:row-start-2 min-h-0 overflow-hidden">
-            <LifetimeAchievementCard
-              data={lifetimeAchievementData}
-              selectedMuscleId={selectedMuscle}
-              onMuscleClick={handleMuscleClick}
-              workoutData={data}
-              assetsMap={assetsMap ?? undefined}
-              effectiveNow={effectiveNow}
-              windowStart={windowStart}
-              muscleRatesMap={muscleRatesMap}
-              trainingLevel={trainingLevel}
-              hypertrophyScores={hypertrophyScores}
-            />
+            <LazyRender
+              className="h-full w-full"
+              placeholder={<ChartSkeleton className="h-full min-h-[260px]" />}
+              rootMargin="100px 0px"
+            >
+              <LifetimeAchievementCard
+                data={lifetimeAchievementData}
+                selectedMuscleId={selectedMuscle}
+                onMuscleClick={handleMuscleClick}
+                workoutData={data}
+                assetsMap={assetsMap ?? undefined}
+                effectiveNow={effectiveNow}
+                windowStart={windowStart}
+                muscleRatesMap={muscleRatesMap}
+                trainingLevel={trainingLevel}
+                hypertrophyScores={hypertrophyScores}
+              />
+            </LazyRender>
           </div>
         )}
       </div>

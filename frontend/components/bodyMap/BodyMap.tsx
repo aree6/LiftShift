@@ -85,6 +85,10 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const hoveredMuscleRef = useRef<string | null>(null);
+  // Last visual state written per SVG muscle group. Selection/hover/volume
+  // changes usually affect only a couple of muscles; skipping the full
+  // per-path style sweep for unchanged groups keeps mobile taps responsive.
+  const appliedStateRef = useRef<WeakMap<Element, string>>(new WeakMap());
   const selectedMuscleIds = useMemo(
     () => selectedMuscleIdsOverride
       ? selectedMuscleIdsOverride.flatMap(id => getRelatedMuscleIds(id))
@@ -95,6 +99,7 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
   const applyColors = useCallback((hoveredId: string | null = null) => {
     if (!containerRef.current) return;
     const container = containerRef.current;
+    const appliedState = appliedStateRef.current;
     // Precompute hover membership once per sweep instead of allocating
     // related-id arrays inside the per-muscle / per-element loops.
     const hoveredRelated = hoveredMuscleIdsOverride
@@ -103,10 +108,17 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
         ? new Set(getRelatedMuscleIds(hoveredId))
         : null;
     const cursor = compact && !interactive ? 'default' : 'pointer';
+    const groupsById = new Map<string, Element[]>();
+    container.querySelectorAll('g[id]').forEach(el => {
+      const id = el.id;
+      const existing = groupsById.get(id);
+      if (existing) existing.push(el);
+      else groupsById.set(id, [el]);
+    });
 
     INTERACTIVE_MUSCLES.forEach(muscleId => {
       const targetId = getMuscleWithFallback(muscleId);
-      const elements = container.querySelectorAll(`#${targetId}`);
+      const elements = groupsById.get(targetId);
       if (!elements || elements.length === 0) return;
       const isFallbackSelection = muscleId !== targetId;
       const muscleIdForVolume = getMuscleIdForDetailedSvgId(muscleId) ?? muscleId;
@@ -120,29 +132,23 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
       const isHovered = hoveredRelated
         ? hoveredRelated.has(muscleId)
         : (hoveredId === muscleId);
+      const fill = isSelected ? SELECTION_HIGHLIGHT : isHovered ? HOVER_HIGHLIGHT : color;
+      const filter = isSelected ? 'brightness(1.12)' : isHovered ? 'brightness(1.08)' : '';
+      const stateKey = `${fill}|${filter}|${cursor}`;
 
       elements.forEach(el => {
+        if (appliedState.get(el) === stateKey) return;
+        appliedState.set(el, stateKey);
         el.querySelectorAll('path').forEach(path => {
-          path.style.transition = 'all 0.15s ease';
-          // Stroke is handled by useBodyMapWarp hook - only set fill here
-          if (isSelected) {
-            // Selected state - should be clearly distinguishable from hover.
-            path.style.fill = SELECTION_HIGHLIGHT;
-            path.style.filter = 'brightness(1.12)';
-          } else if (isHovered) {
-            // Hover state - uses a distinct (non-palette) hover color.
-            path.style.fill = HOVER_HIGHLIGHT;
-            path.style.filter = 'brightness(1.08)';
-          } else {
-            // Default state - volume-based color
-            path.style.fill = color;
-            path.style.filter = '';
-          }
+          // Transition is declared once via CSS (.body-map-root) instead of
+          // mutating every path's style object on every selection change.
+          path.style.fill = fill;
+          path.style.filter = filter;
         });
         (el as HTMLElement).style.cursor = cursor;
       });
     });
-  }, [muscleVolumes, maxVolume, selectedMuscleIds, hoveredMuscleIdsOverride, interactive, useExerciseColors, useHypertrophyColors, volumeThresholds, compact]);
+  }, [muscleVolumes, maxVolume, selectedMuscleIds, hoveredMuscleIdsOverride, interactive, useExerciseColors, useHypertrophyColors, volumeThresholds, compact, gender]);
 
   const handleClick = useCallback((e: MouseEvent) => {
     const target = e.target as Element;
@@ -219,7 +225,7 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
   return (
     <div 
       ref={containerRef}
-      className={`flex justify-center items-center ${compact ? 'gap-0' : 'gap-4'} w-full ${compactFill ? 'h-full' : ''}`}
+      className={`body-map-root flex justify-center items-center ${compact ? 'gap-0' : 'gap-4'} w-full ${compactFill ? 'h-full' : ''}`}
     >
       <FrontSvg className={svgClass} warpOverrides={warpParams} stroke={stroke} />
       <BackSvg className={svgClass} warpOverrides={warpParams} stroke={stroke} />

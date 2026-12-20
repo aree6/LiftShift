@@ -9,7 +9,6 @@ import { calculateDashboardInsights } from '../../../utils/analysis/insights';
 import { buildDashboardSummary } from '../../../utils/analysis/dashboardSummary/dashboardSummary';
 import { computationCache } from '../../../utils/storage/computationCache';
 import { dashboardCacheKeys } from '../../../utils/storage/cacheKeys';
-import { prefetchExerciseData, schedulePrefetch } from '../../../utils/prefetch/prefetchStrategies';
 import { isWarmupSet, getWeeklyVolumeSetWeight } from '../../../utils/analysis/classification';
 import { useDashboardIntensityEvolution } from '../hooks/useDashboardIntensityEvolution';
 import { useDashboardMuscleTrend } from '../hooks/useDashboardMuscleTrend';
@@ -28,6 +27,7 @@ import { calculateHypertrophyScoresWithExerciseTrends } from '../../../utils/mus
 import { analyzeExerciseTrendCore } from '../../../utils/analysis/exerciseTrend';
 import type { ExerciseTrendCoreResult } from '../../../utils/analysis/exerciseTrend/exerciseTrendCore';
 import { toMuscleVolumeMap } from '../../../utils/muscle/volume/muscleVolumeUtils';
+import { loadExerciseMuscleData } from '../../../utils/muscle/mapping';
 import { computeWeeklySetsDashboardData } from '../../../utils/muscle/analytics/dashboardWeeklySets';
 
 interface DashboardProps {
@@ -168,7 +168,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   useEffect(() => {
     let mounted = true;
-    getExerciseAssets().then((m) => { if (mounted) setAssetsMap(m); }).catch(() => setAssetsMap(new Map()));
+    getExerciseAssets()
+      .then((m) => {
+        if (mounted) setAssetsMap(m);
+        // Warm the muscle catalog cache off the mount path so Exercise/History
+        // don't render a blank first pass then recompute after an async load.
+        void loadExerciseMuscleData();
+      })
+      .catch(() => { if (mounted) setAssetsMap(new Map()); });
     return () => { mounted = false; };
   }, []);
 
@@ -199,18 +206,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
       { ttl: 10 * 60 * 1000 }
     );
   }, [filteredData, dailyData, effectiveNow, filterCacheKey]);
-
-  useEffect(() => {
-    if (filteredData.length === 0) return;
-
-    // Idle-gated so chunk fetch + cache warming never contends with
-    // active scrolling/filtering (was a fixed 3s timer on main thread).
-    const cancel = schedulePrefetch(() => {
-      prefetchExerciseData(filterCacheKey, filteredData);
-    });
-
-    return cancel;
-  }, [filterCacheKey, filteredData]);
 
   const { activePlateauExercises } = useDashboardPlateaus({
     fullData: filteredData,

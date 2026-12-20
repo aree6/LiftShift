@@ -39,6 +39,7 @@ export function useAppNavigation(): UseAppNavigationReturn {
   const tabScrollPositionsRef = useRef<Record<string, number>>({});
   const pendingNavRef = useRef<{ tab: Tab; kind: 'top' | 'deep' } | null>(null);
   const pendingUrlNavKindRef = useRef<'top' | 'deep' | null>(null);
+  const localExerciseNavRef = useRef<{ search: string } | null>(null);
 
   useLayoutEffect(() => {
     activeTabRef.current = activeTab;
@@ -103,10 +104,22 @@ export function useAppNavigation(): UseAppNavigationReturn {
     const tabFromUrl = getTabFromPathname(location.pathname);
     const params = new URLSearchParams(location.search);
 
+    let isLocalExerciseSelection = false;
     if (tabFromUrl === Tab.EXERCISES) {
       const exercise = params.get('exercise');
-      setHighlightedExercise(exercise ? exercise : null);
+      const localNav = localExerciseNavRef.current;
+      if (localNav && location.search.includes(localNav.search)) {
+        // Selection came from the in-tab exercise list: ExerciseView already
+        // updated local state. Avoid setting highlightedExercise (and the
+        // follow-up clear render/scroll round-trip).
+        localExerciseNavRef.current = null;
+        isLocalExerciseSelection = true;
+      } else {
+        localExerciseNavRef.current = null;
+        setHighlightedExercise(exercise ? exercise : null);
+      }
     } else {
+      localExerciseNavRef.current = null;
       setHighlightedExercise(null);
     }
 
@@ -149,6 +162,12 @@ export function useAppNavigation(): UseAppNavigationReturn {
       return;
     }
 
+    if (isLocalExerciseSelection) {
+      // Local list selection handles its own scroll; don't yank the main
+      // container back to the top / fight the summary scrollIntoView.
+      return;
+    }
+
     const desiredKind = pendingKind ?? (isDeep ? 'deep' : 'top');
     const el = mainRef.current;
     if (!el) return;
@@ -180,16 +199,22 @@ export function useAppNavigation(): UseAppNavigationReturn {
 
   const handleExerciseClick = useCallback((exerciseName: string) => {
     trackEvent('exercise_open', { source: 'muscle_analysis' });
-    setHighlightedExercise(exerciseName);
     const params = new URLSearchParams();
     params.set('exercise', exerciseName);
-    pendingUrlNavKindRef.current = 'deep';
 
     if (activeTab === Tab.EXERCISES) {
-      navigate({ pathname: getPathForTab(Tab.EXERCISES), search: `?${params.toString()}` }, { replace: true });
-    } else {
-      navigate({ pathname: getPathForTab(Tab.EXERCISES), search: `?${params.toString()}` });
+      // In-tab exercise row selection: the list already updates local state
+      // synchronously. Replace the query for share/refresh without a full
+      // highlight-state/scroll round-trip through App.
+      const search = `?${params.toString()}`;
+      localExerciseNavRef.current = { search };
+      navigate({ pathname: getPathForTab(Tab.EXERCISES), search }, { replace: true });
+      return;
     }
+
+    setHighlightedExercise(exerciseName);
+    pendingUrlNavKindRef.current = 'deep';
+    navigate({ pathname: getPathForTab(Tab.EXERCISES), search: `?${params.toString()}` });
   }, [activeTab, navigate]);
 
   const handleMuscleClick = useCallback((muscleId: string, weeklySetsWindow: 'all' | '7d' | '30d' | '365d' = 'all') => {
