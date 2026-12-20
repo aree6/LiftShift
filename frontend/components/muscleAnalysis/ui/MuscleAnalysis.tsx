@@ -9,15 +9,13 @@ import type { WeeklySetsWindow } from '../../../utils/muscle/analytics';
 import { useMuscleHeatmapData } from '../hooks/useMuscleHeatmapData';
 import { useMuscleTrendData } from '../hooks/useMuscleTrendData';
 import { useMuscleAnalysisHandlers } from '../hooks/useMuscleAnalysisHandlers';
-import { useLifetimeAchievement } from '../hooks/useLifetimeAchievement';
 import { MuscleAnalysisBodyMapPanel } from './MuscleAnalysisBodyMapPanel';
 import { MuscleAnalysisGraphPanel } from './MuscleAnalysisGraphPanel';
 import { MuscleAnalysisExerciseListPanel } from './MuscleAnalysisExerciseListPanel';
-import { LifetimeAchievementCard } from './LifetimeAchievementCard';
+import { MuscleLifetimeSection } from './MuscleLifetimeSection';
 import { TooltipData } from '../../ui/Tooltip';
 import { TabSkeleton } from '../../ui/TabSkeleton';
 import { LazyRender } from '../../ui/LazyRender';
-import { ChartSkeleton } from '../../ui/ChartSkeleton';
 import { calculateHypertrophyScoresWithExerciseTrends, HypertrophyScoreResult } from '../../../utils/muscle/hypertrophy/hypertrophyScore';
 import type { MuscleVolumeThresholds } from '../../../utils/muscle/hypertrophy/muscleParams';
 import { computationCache } from '../../../utils/storage/computationCache';
@@ -42,7 +40,7 @@ interface MuscleAnalysisProps {
   exerciseTrendMode?: ExerciseTrendMode;
 }
 
-export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
+const MuscleAnalysisImpl: React.FC<MuscleAnalysisProps> = ({
   data,
   lifetimeData,
   filterCacheKey,
@@ -89,10 +87,8 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     breakdownStart,
     effectiveNow,
     allTimeWindowStart,
-    lifetimeMuscleVolumes,
   } = useMuscleVolumeData({
     data,
-    lifetimeData,
     weeklySetsWindow,
     now,
     secondarySetMultiplier,
@@ -234,12 +230,6 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     hypertrophyScoreMap,
   });
 
-  const lifetimeAchievementData = useLifetimeAchievement({
-    lifetimeMuscleVolumes,
-    weeklyMuscleVolumes: muscleRatesMap,
-    selectedMuscle,
-  });
-
   if (isLoading) {
     return <TabSkeleton rows={6} className="py-2" />;
   }
@@ -307,49 +297,42 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
 
         {/* Column 3: Exercise List */}
         <div className=" sm:h-full h-[300px] lg:h-full lg:col-start-3 lg:row-start-1 min-h-0 overflow-hidden">
-          <LazyRender
-            className="h-full w-full"
-            placeholder={<ChartSkeleton className="h-full min-h-[260px]" />}
-            rootMargin="100px 0px"
-          >
-            <MuscleAnalysisExerciseListPanel
-              contributingExercises={contributingExercises}
-              assetsMap={assetsMap}
-              exerciseMuscleData={exerciseMuscleData}
-              totalSetsInWindow={windowedSelectionBreakdown?.totalSetsInWindow ?? 0}
-              volumeThresholds={volumeThresholds}
-              onExerciseClick={onExerciseClick}
-              bodyMapGender={bodyMapGender}
-              secondarySetMultiplier={secondarySetMultiplier}
-              selectedMuscle={selectedMuscle}
-            />
-          </LazyRender>
+          <MuscleAnalysisExerciseListPanel
+            contributingExercises={contributingExercises}
+            assetsMap={assetsMap}
+            exerciseMuscleData={exerciseMuscleData}
+            totalSetsInWindow={windowedSelectionBreakdown?.totalSetsInWindow ?? 0}
+            volumeThresholds={volumeThresholds}
+            onExerciseClick={onExerciseClick}
+            bodyMapGender={bodyMapGender}
+            secondarySetMultiplier={secondarySetMultiplier}
+            selectedMuscle={selectedMuscle}
+          />
         </div>
 
         {/* Bottom row: Lifetime Growth Unlocked (columns 2-3) */}
-        {lifetimeAchievementData && (
-          <div className="h-[300px] lg:h-full lg:col-start-2 lg:col-span-2 lg:row-start-2 min-h-0 overflow-hidden">
-            <LazyRender
-              className="h-full w-full"
-              placeholder={<ChartSkeleton className="h-full min-h-[260px]" />}
-              rootMargin="100px 0px"
-            >
-              <LifetimeAchievementCard
-                data={lifetimeAchievementData}
-                selectedMuscleId={selectedMuscle}
-                onMuscleClick={handleMuscleClick}
-                workoutData={data}
-                assetsMap={assetsMap ?? undefined}
-                effectiveNow={effectiveNow}
-                windowStart={windowStart}
-                muscleRatesMap={muscleRatesMap}
-                trainingLevel={trainingLevel}
-                hypertrophyScores={hypertrophyScores}
-              />
-            </LazyRender>
-          </div>
-        )}
+        <div className="h-[300px] lg:h-full lg:col-start-2 lg:col-span-2 lg:row-start-2 min-h-0 overflow-hidden">
+          <LazyRender className="h-full w-full" rootMargin="100px 0px">
+            <MuscleLifetimeSection
+              lifetimeData={lifetimeData}
+              exerciseMuscleData={exerciseMuscleData}
+              secondarySetMultiplier={secondarySetMultiplier}
+              selectedMuscle={selectedMuscle}
+              onMuscleClick={handleMuscleClick}
+              workoutData={data}
+              assetsMap={assetsMap}
+              effectiveNow={effectiveNow}
+              windowStart={windowStart}
+              muscleRatesMap={muscleRatesMap}
+              trainingLevel={trainingLevel}
+              hypertrophyScores={hypertrophyScores}
+            />
+          </LazyRender>
+        </div>
       </div>
     </div>
   );
 };
+
+export const MuscleAnalysis = React.memo(MuscleAnalysisImpl);
+MuscleAnalysis.displayName = 'MuscleAnalysis';

@@ -103,7 +103,7 @@ export const FlexCarousel: React.FC<FlexCarouselProps> = ({ cards, onSelectCard,
         className="flex overflow-x-auto snap-x snap-mandatory scrollbar-hide gap-3 pb-20 px-3 cursor-grab active:cursor-grabbing select-none items-stretch"
         style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
-        {cards.map((card) => (
+        {cards.map((card, index) => (
           <div
             key={card.id}
             // `calc(100% - 2rem)` needs the spaces — written as calc(100%-2rem)
@@ -112,7 +112,12 @@ export const FlexCarousel: React.FC<FlexCarouselProps> = ({ cards, onSelectCard,
             className="flex-shrink-0 w-[calc(100%_-_2rem)] max-w-md snap-center mx-auto cursor-pointer self-stretch flex flex-col"
             onClick={() => onSelectCard(card.id)}
           >
-            <LazyRender className="w-full h-full flex-1" placeholder={<FlexCarouselPlaceholder />} rootMargin="600px 0px">
+            <LazyRender
+              className="w-full h-full flex-1"
+              placeholder={<FlexCarouselPlaceholder />}
+              rootMargin="600px 0px"
+              eager={index < 2}
+            >
               {renderCard(card.id)}
             </LazyRender>
           </div>

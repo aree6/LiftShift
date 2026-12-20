@@ -2,22 +2,16 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { WorkoutSet } from '../../../types';
 import {
   loadExerciseMuscleData,
-  calculateMuscleVolume,
-  SVG_MUSCLE_NAMES,
+  getCachedExerciseMuscleData,
   ExerciseMuscleData,
-  getVolumeColor,
-  lookupExerciseMuscleData,
-  toMuscleVolumeMap,
 } from '../../../utils/muscle/mapping';
-import { toMuscleVolumeMapSum } from '../../../utils/muscle/volume/muscleVolumeUtils';
-import { getExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
+import { getExerciseAssets, getCachedExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
 import { getEffectiveNowFromWorkoutData } from '../../../utils/date/dateUtils';
 import { subDays } from 'date-fns';
 import { WeeklySetsWindow } from '../../../utils/muscle/analytics';
 
 export interface UseMuscleVolumeDataProps {
   data: WorkoutSet[];
-  lifetimeData: WorkoutSet[];
   weeklySetsWindow: WeeklySetsWindow;
   now?: Date;
   secondarySetMultiplier?: number;
@@ -31,22 +25,20 @@ export interface UseMuscleVolumeDataReturn {
   breakdownStart: Date | null;
   effectiveNow: Date;
   allTimeWindowStart: Date | null;
-  /** Lifetime total sets per muscle ID (all-time, sum-aggregated) */
-  lifetimeMuscleVolumes: Map<string, number>;
   getChipTextColor: (sets: number, maxSets: number) => string;
 }
 
 export function useMuscleVolumeData({
   data,
-  lifetimeData,
   weeklySetsWindow,
   now,
   secondarySetMultiplier = 0.5,
 }: UseMuscleVolumeDataProps): UseMuscleVolumeDataReturn {
-  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(new Map());
-  const [lifetimeMuscleVolumes, setLifetimeMuscleVolumes] = useState<Map<string, number>>(new Map());
-  const [isLoading, setIsLoading] = useState(true);
-  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(null);
+  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(
+    () => getCachedExerciseMuscleData() ?? new Map(),
+  );
+  const [isLoading, setIsLoading] = useState(() => getCachedExerciseMuscleData() === null);
+  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(() => getCachedExerciseAssets());
 
   const effectiveNow = useMemo(() => now ?? getEffectiveNowFromWorkoutData(data), [now, data]);
 
@@ -96,29 +88,16 @@ export function useMuscleVolumeData({
 
   // Load exercise muscle data and assets on mount
   useEffect(() => {
-    loadExerciseMuscleData().then(loadedData => {
-      setExerciseMuscleData(loadedData);
-      setIsLoading(false);
-    });
+    loadExerciseMuscleData()
+      .then((loadedData) => {
+        setExerciseMuscleData((prev) => (prev === loadedData ? prev : loadedData));
+        setIsLoading(false);
+      })
+      .catch(() => setIsLoading(false));
     getExerciseAssets()
-      .then(m => setAssetsMap(m))
+      .then((m) => setAssetsMap((prev) => (prev === m ? prev : m)))
       .catch(() => setAssetsMap(new Map()));
   }, []);
-
-  useEffect(() => {
-    if (exerciseMuscleData.size === 0 || lifetimeData.length === 0) {
-      setLifetimeMuscleVolumes(new Map());
-      return;
-    }
-
-    calculateMuscleVolume(lifetimeData, exerciseMuscleData, secondarySetMultiplier).then((allTimeVolume) => {
-      const detailedSets = new Map<string, number>();
-      allTimeVolume.forEach((entry, svgId) => {
-        detailedSets.set(svgId, entry.sets);
-      });
-      setLifetimeMuscleVolumes(toMuscleVolumeMapSum(detailedSets));
-    });
-  }, [lifetimeData, exerciseMuscleData, secondarySetMultiplier]);
 
   return {
     exerciseMuscleData,
@@ -128,7 +107,6 @@ export function useMuscleVolumeData({
     breakdownStart,
     effectiveNow,
     allTimeWindowStart,
-    lifetimeMuscleVolumes,
     getChipTextColor,
   };
 }

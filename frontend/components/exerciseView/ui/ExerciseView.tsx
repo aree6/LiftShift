@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { ExerciseStats, WorkoutSet } from '../../../types';
-import { getExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
+import { getExerciseAssets, getCachedExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
 import { createExerciseAssetLookup, ExerciseAssetLookup } from '../../../utils/exercise/exerciseAssetLookup';
-import { loadExerciseMuscleData, ExerciseMuscleData, toMuscleVolumeMap } from '../../../utils/muscle/mapping';
+import { loadExerciseMuscleData, getCachedExerciseMuscleData, ExerciseMuscleData, toMuscleVolumeMap } from '../../../utils/muscle/mapping';
 import { ExerciseTrendMode, WeightUnit, getSmartFilterMode } from '../../../utils/storage/localStorage';
 import { summarizeExerciseHistory, analyzeExerciseTrendCore, type ExerciseSessionEntry } from '../../../utils/analysis/exerciseTrend';
 import { getRechartsCategoricalTicks, getRechartsTickIndexMap } from '../../../utils/chart/chartEnhancements';
@@ -18,8 +18,6 @@ import { ExerciseListPanel } from './ExerciseListPanel';
 import { ExerciseSummaryPanel } from './ExerciseSummaryPanel';
 import { ExerciseProgressChart } from './ExerciseProgressChart';
 import { ExerciseOverviewCard } from './ExerciseOverviewCard';
-import { LazyRender } from '../../ui/LazyRender';
-import { ChartSkeleton } from '../../ui/ChartSkeleton';
 import type { ExerciseMuscleTargets, InactiveReason } from '../utils/exerciseViewTypes';
 import { buildExerciseMuscleTargets, getExerciseSpanDays, getInactiveReason } from '../utils/exerciseViewDerived';
 import { useIsMobile } from '../../insights/useIsMobile';
@@ -40,7 +38,7 @@ interface ExerciseViewProps {
   secondarySetMultiplier?: number;
 }
 
-export const ExerciseView: React.FC<ExerciseViewProps> = ({
+const ExerciseViewImpl: React.FC<ExerciseViewProps> = ({
   stats,
   filteredData,
   filterCacheKey,
@@ -75,8 +73,10 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   // Calculate user's training level for personalized volume thresholds
   const { trainingLevel } = useTrainingLevel(filteredData, effectiveNow);
 
-  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(null);
-  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(new Map());
+  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(() => getCachedExerciseAssets());
+  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(
+    () => getCachedExerciseMuscleData() ?? new Map(),
+  );
 
   const {
     searchTerm,
@@ -146,10 +146,10 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   useEffect(() => {
     let mounted = true;
     getExerciseAssets()
-      .then((m) => { if (mounted) setAssetsMap(m); })
-      .catch(() => setAssetsMap(new Map()));
+      .then((m) => { if (mounted) setAssetsMap((prev) => (prev === m ? prev : m)); })
+      .catch(() => { if (mounted) setAssetsMap(new Map()); });
     loadExerciseMuscleData()
-      .then((m) => { if (mounted) setExerciseMuscleData(m); });
+      .then((m) => { if (mounted) setExerciseMuscleData((prev) => (prev === m ? prev : m)); });
     return () => { mounted = false; };
   }, []);
 
@@ -290,34 +290,23 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
 
       {selectedStats && (
         <>
-          <LazyRender
-            className="w-full"
-            placeholder={<ChartSkeleton className="min-h-[280px] sm:min-h-[322px]" />}
-            rootMargin="100px 0px"
-          >
-            <ExerciseProgressChart
-              selectedStats={selectedStats}
-              selectedSessions={selectedSessions}
-              chartData={chartData}
-              viewMode={viewMode}
-              setViewMode={setViewMode}
-              allAggregationMode={allAggregationMode}
-              weightUnit={weightUnit}
-              isBodyweightLike={isBodyweightLike}
-              showUnilateral={showUnilateral}
-              setShowUnilateral={setShowUnilateral}
-              hasUnilateralChartData={hasUnilateralChartData}
-              sessionsCount={sessionsCount}
-              xTicks={xTicks}
-              tickIndexMap={tickIndexMap}
-            />
-          </LazyRender>
+          <ExerciseProgressChart
+            selectedStats={selectedStats}
+            selectedSessions={selectedSessions}
+            chartData={chartData}
+            viewMode={viewMode}
+            setViewMode={setViewMode}
+            allAggregationMode={allAggregationMode}
+            weightUnit={weightUnit}
+            isBodyweightLike={isBodyweightLike}
+            showUnilateral={showUnilateral}
+            setShowUnilateral={setShowUnilateral}
+            hasUnilateralChartData={hasUnilateralChartData}
+            sessionsCount={sessionsCount}
+            xTicks={xTicks}
+            tickIndexMap={tickIndexMap}
+          />
           {isBelowLg && (
-          <LazyRender
-            className="w-full"
-            placeholder={<ChartSkeleton className="min-h-[112px]" />}
-            rootMargin="100px 0px"
-          >
             <div className="lg:hidden">
               <ExerciseOverviewCard
                 selectedStats={selectedStats}
@@ -329,10 +318,12 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
                 volumeThresholds={volumeThresholds}
               />
             </div>
-          </LazyRender>
           )}
         </>
       )}
     </div>
   );
 };
+
+export const ExerciseView = React.memo(ExerciseViewImpl);
+ExerciseView.displayName = 'ExerciseView';

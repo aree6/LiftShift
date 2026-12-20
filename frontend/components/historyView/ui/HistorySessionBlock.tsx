@@ -20,6 +20,7 @@ import type { TrainingLevel } from '../../../utils/muscle/hypertrophy/musclePara
 interface HistorySessionBlockProps {
   session: Session;
   index: number;
+  eager?: boolean;
   currentSessions: Session[];
   sessions: Session[];
   collapsedSessions: Set<string>;
@@ -48,6 +49,7 @@ interface HistorySessionBlockProps {
 export const HistorySessionBlock: React.FC<HistorySessionBlockProps> = React.memo(function HistorySessionBlock({
   session,
   index,
+  eager = false,
   currentSessions,
   sessions,
   collapsedSessions,
@@ -143,6 +145,7 @@ export const HistorySessionBlock: React.FC<HistorySessionBlockProps> = React.mem
         {!isCollapsed && (
           <HistorySessionExercises
             session={session}
+            eager={eager}
             assetsMap={assetsMap}
             exerciseMuscleData={exerciseMuscleData}
             bodyMapGender={bodyMapGender}

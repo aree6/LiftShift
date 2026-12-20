@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useLayoutEffect, useEffect, useTransition } from 'react';
+import React, { useState, useRef, useCallback, useLayoutEffect, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { Tab, getPathForTab, getTabFromPathname, parseLocalDateFromYyyyMmDd, formatLocalDateAsYyyyMmDd } from '../../app/navigation';
 import { trackEvent } from '../../utils/integrations/analytics';
@@ -25,10 +25,10 @@ export interface UseAppNavigationReturn {
 export function useAppNavigation(): UseAppNavigationReturn {
   const location = useLocation();
   const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   
   const [activeTab, setActiveTab] = useState<Tab>(() => getTabFromPathname(location.pathname));
-  const [isTabPending, startTabTransition] = useTransition();
-  const [pendingTab, setPendingTab] = useState<Tab | null>(null);
   const [highlightedExercise, setHighlightedExercise] = useState<string | null>(null);
   const [initialMuscleForAnalysis, setInitialMuscleForAnalysis] = useState<{ muscleId: string } | null>(null);
   const [initialWeeklySetsWindow, setInitialWeeklySetsWindow] = useState<'all' | '7d' | '30d' | '365d' | null>(null);
@@ -37,13 +37,13 @@ export function useAppNavigation(): UseAppNavigationReturn {
   const mainRef = useRef<HTMLElement | null>(null);
   const activeTabRef = useRef<Tab>(activeTab);
   const tabScrollPositionsRef = useRef<Record<string, number>>({});
+  const currentScrollTopRef = useRef(0);
   const pendingNavRef = useRef<{ tab: Tab; kind: 'top' | 'deep' } | null>(null);
   const pendingUrlNavKindRef = useRef<'top' | 'deep' | null>(null);
   const localExerciseNavRef = useRef<{ search: string } | null>(null);
 
   useLayoutEffect(() => {
     activeTabRef.current = activeTab;
-    setPendingTab(null);
   }, [activeTab]);
 
   // Scroll position tracking
@@ -52,7 +52,9 @@ export function useAppNavigation(): UseAppNavigationReturn {
     if (!el) return;
 
     const onScroll = () => {
-      tabScrollPositionsRef.current[activeTabRef.current] = el.scrollTop;
+      const top = el.scrollTop;
+      currentScrollTopRef.current = top;
+      tabScrollPositionsRef.current[activeTabRef.current] = top;
     };
 
     el.addEventListener('scroll', onScroll, { passive: true } as any);
@@ -67,17 +69,15 @@ export function useAppNavigation(): UseAppNavigationReturn {
     const pending = pendingNavRef.current;
     if (!pending || pending.tab !== activeTab) return;
 
-    if (pending.kind === 'top') {
-      const targetTop = tabScrollPositionsRef.current[activeTab] ?? 0;
-      requestAnimationFrame(() => {
-        if (!mainRef.current) return;
-        mainRef.current.scrollTop = targetTop;
-      });
-    } else {
+    const targetTop = pending.kind === 'top' ? tabScrollPositionsRef.current[activeTab] ?? 0 : 0;
+    if (pending.kind !== 'top') {
       tabScrollPositionsRef.current[activeTab] = 0;
+    }
+    if (currentScrollTopRef.current !== targetTop) {
       requestAnimationFrame(() => {
         if (!mainRef.current) return;
-        mainRef.current.scrollTop = 0;
+        currentScrollTopRef.current = targetTop;
+        mainRef.current.scrollTop = targetTop;
       });
     }
 
@@ -87,17 +87,16 @@ export function useAppNavigation(): UseAppNavigationReturn {
   const navigateToTab = useCallback((tab: Tab, kind: 'top' | 'deep' = 'top') => {
     const el = mainRef.current;
     if (el) {
-      tabScrollPositionsRef.current[activeTabRef.current] = el.scrollTop;
+      const top = el.scrollTop;
+      currentScrollTopRef.current = top;
+      tabScrollPositionsRef.current[activeTabRef.current] = top;
     }
     pendingNavRef.current = { tab, kind };
-    // Tab trees are heavy (charts/lists remount): keep the current UI
-    // responsive and let React render the next tab at lower priority.
-    // Consumers can read isTabPending/pendingTab for a pending affordance.
-    setPendingTab(tab);
-    startTabTransition(() => {
-      setActiveTab(tab);
-    });
-  }, [startTabTransition]);
+    // Tab panes are kept mounted and cold mounts are optimized, so switch
+    // synchronously: avoids the deferred-transition scheduling delay between
+    // tap and content commit.
+    setActiveTab(tab);
+  }, []);
 
   // URL param synchronization
   useLayoutEffect(() => {
@@ -202,20 +201,20 @@ export function useAppNavigation(): UseAppNavigationReturn {
     const params = new URLSearchParams();
     params.set('exercise', exerciseName);
 
-    if (activeTab === Tab.EXERCISES) {
+    if (activeTabRef.current === Tab.EXERCISES) {
       // In-tab exercise row selection: the list already updates local state
       // synchronously. Replace the query for share/refresh without a full
       // highlight-state/scroll round-trip through App.
       const search = `?${params.toString()}`;
       localExerciseNavRef.current = { search };
-      navigate({ pathname: getPathForTab(Tab.EXERCISES), search }, { replace: true });
+      navigateRef.current({ pathname: getPathForTab(Tab.EXERCISES), search }, { replace: true });
       return;
     }
 
     setHighlightedExercise(exerciseName);
     pendingUrlNavKindRef.current = 'deep';
-    navigate({ pathname: getPathForTab(Tab.EXERCISES), search: `?${params.toString()}` });
-  }, [activeTab, navigate]);
+    navigateRef.current({ pathname: getPathForTab(Tab.EXERCISES), search: `?${params.toString()}` });
+  }, []);
 
   const handleMuscleClick = useCallback((muscleId: string, weeklySetsWindow: 'all' | '7d' | '30d' | '365d' = 'all') => {
     trackEvent('muscle_open', { window: weeklySetsWindow });
@@ -225,16 +224,16 @@ export function useAppNavigation(): UseAppNavigationReturn {
     params.set('muscle', muscleId);
     params.set('window', weeklySetsWindow);
     pendingUrlNavKindRef.current = 'deep';
-    navigate({ pathname: getPathForTab(Tab.MUSCLE_ANALYSIS), search: `?${params.toString()}` });
-  }, [navigate]);
+    navigateRef.current({ pathname: getPathForTab(Tab.MUSCLE_ANALYSIS), search: `?${params.toString()}` });
+  }, []);
 
   const handleDayClick = useCallback((date: Date) => {
     setTargetHistoryDate(date);
     const params = new URLSearchParams();
     params.set('date', formatLocalDateAsYyyyMmDd(date)); // Use local date, not UTC
     pendingUrlNavKindRef.current = 'deep';
-    navigate({ pathname: getPathForTab(Tab.HISTORY), search: `?${params.toString()}` });
-  }, [navigate]);
+    navigateRef.current({ pathname: getPathForTab(Tab.HISTORY), search: `?${params.toString()}` });
+  }, []);
 
   const handleTargetDateConsumed = useCallback(() => {
     setTargetHistoryDate(null);
@@ -252,13 +251,13 @@ export function useAppNavigation(): UseAppNavigationReturn {
   const handleSelectTab = useCallback((tab: Tab) => {
     setHighlightedExercise(null);
     setInitialMuscleForAnalysis(null);
-    navigate(getPathForTab(tab));
-  }, [navigate]);
+    navigateRef.current(getPathForTab(tab));
+  }, []);
 
   return {
     activeTab,
-    isTabPending,
-    pendingTab,
+    isTabPending: false,
+    pendingTab: null,
     highlightedExercise,
     initialMuscleForAnalysis,
     initialWeeklySetsWindow,

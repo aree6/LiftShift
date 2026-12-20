@@ -52,52 +52,62 @@ const removeBracketChars = (s: string): string => collapseSpaces(s.replace(/[()\
 
 const normalizeDashes = (s: string): string => s.replace(/[\u2010-\u2015]/g, '-');
 
-const normalizePunctuationToSpace = (s: string): string =>
-  collapseSpaces(
-    s
-      .replace(/&/g, ' and ')
-      .replace(/[^a-zA-Z0-9]+/g, ' ')
-  );
+
+
+const COMPOUND_WORD_MAP: Record<string, string> = {
+  tricep: 'triceps',
+  bicep: 'biceps',
+  dumbbells: 'dumbbell',
+  barbells: 'barbell',
+  kettlebells: 'kettlebell',
+  plates: 'plate',
+  chin: 'chinup',
+};
+const COMPOUND_RE = /pull\s*down|push\s*down|chin\s*up|pull\s*up|\b(tricep|bicep|dumbbells|barbells|kettlebells|plates|chin)\b/g;
 
 const normalizeCompoundTokens = (s: string): string => {
   const lower = s.toLowerCase();
-  return collapseSpaces(
-    lower
-      .replace(/\btricep\b/g, 'triceps')
-      .replace(/\bbicep\b/g, 'biceps')
-      .replace(/\bdumbbells\b/g, 'dumbbell')
-      .replace(/\bbarbells\b/g, 'barbell')
-      .replace(/\bkettlebells\b/g, 'kettlebell')
-      .replace(/\bplates\b/g, 'plate')
-      .replace(/pull\s*down/g, 'pulldown')
-      .replace(/push\s*down/g, 'pushdown')
-      .replace(/chin\s*up/g, 'chinup')
-      .replace(/\bchin\b/g, 'chinup')
-      .replace(/pull\s*up/g, 'pullup')
-  );
+  return lower.replace(COMPOUND_RE, (match, word) => {
+    if (word) return COMPOUND_WORD_MAP[word as string] ?? match;
+    if (match === 'pull down' || match === 'pulldown') return 'pulldown';
+    if (match === 'push down' || match === 'pushdown') return 'pushdown';
+    if (match === 'chin up' || match === 'chinup') return 'chinup';
+    if (match === 'pull up' || match === 'pullup') return 'pullup';
+    return match;
+  });
 };
 
 export const normalizeExerciseNameBasic = (name: string): string => {
   return collapseSpaces(normalizeDashes(String(name ?? '')).trim());
 };
 
+const normalizedAliasKeyCache = new Map<string, string>();
 const normalizeAliasKey = (name: string): string => {
-  return collapseSpaces(normalizeCompoundTokens(normalizePunctuationToSpace(normalizeExerciseNameBasic(name))));
+  const raw = String(name ?? '');
+  const cached = normalizedAliasKeyCache.get(raw);
+  if (cached !== undefined) return cached;
+  const base = raw.replace(/&/g, ' and ').replace(/[^a-zA-Z0-9]+/g, ' ');
+  const normalized = collapseSpaces(normalizeCompoundTokens(base));
+  if (normalizedAliasKeyCache.size < 20000) normalizedAliasKeyCache.set(raw, normalized);
+  return normalized;
 };
 
-const tokensFromNormalizedKey = (normalized: string, mode: ExerciseNameResolverMode): Set<string> => {
+const tokenSetCache = new Map<string, ReadonlySet<string>>();
+const tokensFromNormalizedKey = (normalized: string, mode: ExerciseNameResolverMode): ReadonlySet<string> => {
+  const cacheKey = `${mode}|${normalized}`;
+  const cached = tokenSetCache.get(cacheKey);
+  if (cached) return cached;
   const stop = mode === 'relaxed' ? RELAXED_STOP_TOKENS : STOP_TOKENS;
-  return new Set(
-    normalized
-      .split(' ')
-      .filter((t) => t.length > 0)
-      .filter((t) => !/^\d+$/.test(t))
-      .filter((t) => !/^v\d+$/.test(t))
-      .filter((t) => !stop.has(t)),
-  );
+  const tokens = new Set<string>();
+  for (const token of normalized.split(' ')) {
+    if (!token || /^\d+$/.test(token) || /^v\d+$/.test(token) || stop.has(token)) continue;
+    tokens.add(token);
+  }
+  if (tokenSetCache.size < 30000) tokenSetCache.set(cacheKey, tokens);
+  return tokens;
 };
 
-const toTokenSet = (name: string, mode: ExerciseNameResolverMode): Set<string> => {
+const toTokenSet = (name: string, mode: ExerciseNameResolverMode): ReadonlySet<string> => {
   return tokensFromNormalizedKey(normalizeAliasKey(removeBracketChars(name)), mode);
 };
 
@@ -113,11 +123,11 @@ const intersects = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => 
 interface ExerciseNameCandidate {
   name: string;
   index: number;
-  tokens: Set<string>;
+  tokens: ReadonlySet<string>;
 }
 
 interface CandidateDetails {
-  movementTokens: Set<string>;
+  movementTokens: ReadonlySet<string>;
   anatomy: ExerciseAnatomyMatch;
   primaryGroups: ReadonlySet<string>;
   secondaryGroups: ReadonlySet<string>;

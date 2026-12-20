@@ -68,7 +68,7 @@ export const DashboardInsightsSection: React.FC<DashboardInsightsSectionProps> =
     <RecentPRsPanel prInsights={dashboardInsights.prInsights} weightUnit={weightUnit} now={effectiveNow} onExerciseClick={onExerciseClick} />
 
     {activePlateauExercises.length > 0 && (
-      <div className="bg-black/20 border border-amber-500/10 rounded-xl p-4" style={{ backgroundColor: 'rgb(var(--panel-rgb) / 0.5)' }}>
+      <div className="bg-black/20 border border-amber-500/10 rounded-xl p-4" style={{ backgroundColor: 'rgb(var(--panel-rgb) / 0.5)', contentVisibility: 'auto', containIntrinsicSize: 'auto 150px' }}>
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-amber-500/10">
@@ -107,15 +107,19 @@ export const DashboardInsightsSection: React.FC<DashboardInsightsSectionProps> =
       </div>
     )}
 
-    <TrainingTimelineCard progress={timelineProgress} />
+    <div style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 150px' }}>
+      <TrainingTimelineCard progress={timelineProgress} />
+    </div>
 
-    <ActivityHeatmap
-      dailyData={dailyData}
-      streakInfo={dashboardInsights.streakInfo}
-      consistencySparkline={dashboardInsights.consistencySparkline}
-      onDayClick={onDayClick}
-      now={effectiveNow}
-    />
+    <div style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 320px' }}>
+      <ActivityHeatmap
+        dailyData={dailyData}
+        streakInfo={dashboardInsights.streakInfo}
+        consistencySparkline={dashboardInsights.consistencySparkline}
+        onDayClick={onDayClick}
+        now={effectiveNow}
+      />
+    </div>
   </>
 ));
 

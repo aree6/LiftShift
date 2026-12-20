@@ -139,13 +139,11 @@ export const BodyMap: React.FC<BodyMapProps> = memo(({
       elements.forEach(el => {
         if (appliedState.get(el) === stateKey) return;
         appliedState.set(el, stateKey);
-        el.querySelectorAll('path').forEach(path => {
-          // Transition is declared once via CSS (.body-map-root) instead of
-          // mutating every path's style object on every selection change.
-          path.style.fill = fill;
-          path.style.filter = filter;
-        });
-        (el as HTMLElement).style.cursor = cursor;
+        if (!el.hasAttribute('data-bm-colored')) el.setAttribute('data-bm-colored', '');
+        const groupEl = el as HTMLElement;
+        groupEl.style.setProperty('--bm-fill', fill);
+        groupEl.style.setProperty('--bm-filter', filter || 'none');
+        groupEl.style.cursor = cursor;
       });
     });
   }, [muscleVolumes, maxVolume, selectedMuscleIds, hoveredMuscleIdsOverride, interactive, useExerciseColors, useHypertrophyColors, volumeThresholds, compact, gender]);

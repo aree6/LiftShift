@@ -14,6 +14,7 @@ import type { TrainingLevel } from '../../../utils/muscle/hypertrophy/musclePara
 
 interface HistorySessionExercisesProps {
   session: Session;
+  eager?: boolean;
   assetsMap: Map<string, ExerciseAsset> | null;
   exerciseMuscleData: Map<string, ExerciseMuscleData>;
   bodyMapGender: BodyMapGender;
@@ -33,6 +34,7 @@ interface HistorySessionExercisesProps {
 
 export const HistorySessionExercises: React.FC<HistorySessionExercisesProps> = React.memo(function HistorySessionExercises({
   session,
+  eager = false,
   assetsMap,
   exerciseMuscleData,
   bodyMapGender,
@@ -51,12 +53,13 @@ export const HistorySessionExercises: React.FC<HistorySessionExercisesProps> = R
 }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2 animate-in fade-in">
-      {session.exercises.map((group) => (
+      {session.exercises.map((group, groupIndex) => (
         <LazyRender
           key={`${session.key}:${group.exerciseName}`}
           className="w-full"
           placeholder={<HistoryCardSkeleton minHeight={260} />}
           rootMargin="200px 0px"
+          eager={eager && groupIndex === 0}
         >
           <HistoryExerciseCard
             sessionKey={session.key}

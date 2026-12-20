@@ -13,7 +13,6 @@ import { FlexHeader } from '../parts/FlexHeader';
 import { FLEX_CARDS } from '../utils/flexViewConstants';
 import { useFlexAssets } from '../hooks/useFlexAssets';
 import { useFlexFocus } from '../hooks/useFlexFocus';
-import { useFlexMuscleHeatmap } from '../hooks/useFlexMuscleHeatmap';
 import { useFlexInsights } from '../hooks/useFlexInsights';
 import { useFlexStats } from '../hooks/useFlexStats';
 
@@ -32,7 +31,7 @@ interface FlexViewProps {
   filterCacheKey?: string;
 }
 
-export const FlexView: React.FC<FlexViewProps> = ({
+const FlexViewImpl: React.FC<FlexViewProps> = ({
   data,
   filtersSlot,
   weightUnit = 'kg' as WeightUnit,
@@ -76,14 +75,6 @@ export const FlexView: React.FC<FlexViewProps> = ({
     [isDesktop],
   );
 
-  const ytdMuscleHeatmap = useFlexMuscleHeatmap(
-    data,
-    effectiveNow,
-    exerciseMuscleData,
-    secondarySetMultiplier,
-    filterCacheKey ?? 'all',
-    assetsMap.size,
-  );
   const stats = useFlexStats({
     data,
     weightUnit,
@@ -128,7 +119,10 @@ export const FlexView: React.FC<FlexViewProps> = ({
       prInsights={prInsights}
       topPRExercises={topPRExercises}
       effectiveYear={effectiveNow.getFullYear()}
-      muscleHeatmap={ytdMuscleHeatmap}
+      exerciseMuscleData={exerciseMuscleData}
+      filterCacheKey={filterCacheKey ?? 'all'}
+      secondarySetMultiplier={secondarySetMultiplier}
+      assetsVersion={assetsMap.size}
       bodyMapGender={bodyMapGender}
       effectiveNow={effectiveNow}
     />
@@ -161,5 +155,8 @@ export const FlexView: React.FC<FlexViewProps> = ({
     </div>
   );
 };
+
+export const FlexView = React.memo(FlexViewImpl);
+FlexView.displayName = 'FlexView';
 
 export default FlexView;

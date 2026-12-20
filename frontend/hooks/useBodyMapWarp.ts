@@ -1,9 +1,56 @@
-import { useEffect, useRef, useMemo, RefObject, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useMemo, RefObject } from 'react';
 import svgpath from 'svgpath';
 import { BODYMAP_WARP_CONFIG, BODYMAP_STROKE, BodyWarpParams, ResolvedBodyWarpParams, BodyRegionWarp, BodyMapStrokeConfig } from '../config/bodyMapWarp';
 
 const MID_X = 330.26;
 const MID_Y = 600;
+
+// Warped path shapes depend only on the original path data + warp params.
+// Body maps are mounted on several tabs/cards with identical defaults, so
+// reusing the computed strings avoids re-parsing every path on each mount.
+const warpedPathCache = new Map<string, Map<string, string>>();
+const MAX_WARP_CACHES = 8;
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+const getWarpParamsKey = (params: ResolvedBodyWarpParams): string =>
+  [
+    params.heightScale,
+    params.shoulders.amount,
+    params.shoulders.yPosition,
+    params.shoulders.sigma,
+    params.chest.amount,
+    params.chest.yPosition,
+    params.chest.sigma,
+    params.upperAbs.amount,
+    params.upperAbs.yPosition,
+    params.upperAbs.sigma,
+    params.waist.amount,
+    params.waist.yPosition,
+    params.waist.sigma,
+    params.lowerAbs.amount,
+    params.lowerAbs.yPosition,
+    params.lowerAbs.sigma,
+    params.thighs.amount,
+    params.thighs.yPosition,
+    params.thighs.sigma,
+    params.calves.amount,
+    params.calves.yPosition,
+    params.calves.sigma,
+  ].join(',');
+
+const getWarpCache = (params: ResolvedBodyWarpParams): Map<string, string> => {
+  const key = getWarpParamsKey(params);
+  let cache = warpedPathCache.get(key);
+  if (!cache) {
+    cache = new Map();
+    warpedPathCache.set(key, cache);
+    if (warpedPathCache.size > MAX_WARP_CACHES) {
+      const oldest = warpedPathCache.keys().next().value;
+      if (oldest !== undefined && oldest !== key) warpedPathCache.delete(oldest);
+    }
+  }
+  return cache;
+};
 
 const clamp01 = (n: number): number => Math.max(0, Math.min(1, n));
 
@@ -126,7 +173,6 @@ export const useBodyMapWarp = (options?: UseBodyMapWarpOptions): UseBodyMapWarpR
   const ref = useRef<SVGSVGElement>(null);
   const originalPathsRef = useRef<Map<string, string>>(new Map());
   const originalLinesRef = useRef<Map<string, { x1: number; y1: number; x2: number; y2: number }>>(new Map());
-  const [ready, setReady] = useState(false);
 
   const gender = options?.gender ?? 'male';
   const overrides = options?.overrides;
@@ -178,12 +224,13 @@ export const useBodyMapWarp = (options?: UseBodyMapWarpOptions): UseBodyMapWarpR
     overrides?.calves?.sigma,
   ]);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const svg = ref.current;
     if (!svg) return;
 
     const paths = svg.querySelectorAll('path[d]');
     const lines = svg.querySelectorAll('line[x1][y1][x2][y2]');
+    const pathCache = getWarpCache(resolvedParams);
 
     paths.forEach((path, idx) => {
       const key = `path-${idx}`;
@@ -195,8 +242,12 @@ export const useBodyMapWarp = (options?: UseBodyMapWarpOptions): UseBodyMapWarpR
       }
 
       const originalD = originalPathsRef.current.get(key)!;
-      const warpedD = warpPathD(originalD, resolvedParams);
-      path.setAttribute('d', warpedD);
+      let warpedD = pathCache.get(originalD);
+      if (warpedD === undefined) {
+        warpedD = warpPathD(originalD, resolvedParams);
+        if (pathCache.size < 2000) pathCache.set(originalD, warpedD);
+      }
+      if (path.getAttribute('d') !== warpedD) path.setAttribute('d', warpedD);
     });
 
     lines.forEach((line, idx) => {
@@ -222,17 +273,15 @@ export const useBodyMapWarp = (options?: UseBodyMapWarpOptions): UseBodyMapWarpR
       line.setAttribute('y2', String(round2(wy2)));
     });
 
-    svg.querySelectorAll('path, line').forEach((el) => {
-      el.setAttribute('stroke', stroke.color);
-      el.setAttribute('stroke-width', String(stroke.width));
-      el.setAttribute('stroke-opacity', String(stroke.opacity));
-      el.setAttribute('stroke-linecap', stroke.linecap);
-      el.setAttribute('stroke-linejoin', stroke.linejoin);
-    });
-
-    setReady(true);
+    // Stroke styling is inherited through CSS variables from the root SVG so
+    // mounting a body map writes 5 CSS values instead of 5 attributes per path.
+    svg.style.setProperty('--body-map-stroke', stroke.color);
+    svg.style.setProperty('--body-map-stroke-width', String(stroke.width));
+    svg.style.setProperty('--body-map-stroke-opacity', String(stroke.opacity));
+    svg.style.setProperty('--body-map-stroke-linecap', stroke.linecap);
+    svg.style.setProperty('--body-map-stroke-linejoin', stroke.linejoin);
   }, [resolvedParams, stroke]);
 
-  return { ref: ref as React.RefObject<SVGSVGElement>, heightScale: resolvedParams.heightScale, ready };
+  return { ref: ref as React.RefObject<SVGSVGElement>, heightScale: resolvedParams.heightScale, ready: true };
 };
 export type { BodyWarpParams, ResolvedBodyWarpParams, BodyRegionWarp };

@@ -1,8 +1,8 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { WorkoutSet } from '../../../types';
 import { Calendar, Dumbbell } from 'lucide-react';
-import { getExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
-import { loadExerciseMuscleData, ExerciseMuscleData } from '../../../utils/muscle/mapping';
+import { getExerciseAssets, getCachedExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
+import { loadExerciseMuscleData, getCachedExerciseMuscleData, ExerciseMuscleData } from '../../../utils/muscle/mapping';
 import { isWarmupSet } from '../../../utils/analysis/masterAlgorithm';
 import { ViewHeader } from '../../layout/ViewHeader';
 import { WeightUnit } from '../../../utils/storage/localStorage';
@@ -36,7 +36,7 @@ interface HistoryViewProps {
   secondarySetMultiplier?: number;
 }
 
-export const HistoryView: React.FC<HistoryViewProps> = ({
+const HistoryViewImpl: React.FC<HistoryViewProps> = ({
   data,
   filterCacheKey,
   filtersSlot,
@@ -53,8 +53,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const isLightMode = mode === 'light';
   const [currentPage, setCurrentPage] = useState(1);
   const { tooltip, setTooltip, handleMouseEnter, handleTooltipToggle } = useHistoryTooltip();
-  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(null);
-  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(new Map());
+  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(() => getCachedExerciseAssets());
+  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(
+    () => getCachedExerciseMuscleData() ?? new Map(),
+  );
   const [collapsedSessions, setCollapsedSessions] = useState<Set<string>>(() => new Set());
 
   const effectiveNow = useMemo(() => now ?? getEffectiveNowFromWorkoutData(data, new Date(0)), [now, data]);
@@ -100,10 +102,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   useEffect(() => {
     let mounted = true;
     getExerciseAssets()
-      .then((m) => { if (mounted) setAssetsMap(m); })
-      .catch(() => setAssetsMap(new Map()));
+      .then((m) => { if (mounted) setAssetsMap((prev) => (prev === m ? prev : m)); })
+      .catch(() => { if (mounted) setAssetsMap(new Map()); });
     loadExerciseMuscleData()
-      .then((m) => { if (mounted) setExerciseMuscleData(m); });
+      .then((m) => { if (mounted) setExerciseMuscleData((prev) => (prev === m ? prev : m)); });
     return () => { mounted = false; };
   }, []);
 
@@ -242,10 +244,12 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             className="w-full"
             placeholder={<HistoryCardSkeleton minHeight={280} />}
             rootMargin="200px 0px"
+            eager={index === 0}
           >
             <HistorySessionBlock
               session={session}
               index={index}
+              eager={index === 0}
               currentSessions={currentSessions}
               sessions={sessions}
               collapsedSessions={collapsedSessions}
@@ -284,3 +288,6 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     </div>
   );
 };
+
+export const HistoryView = React.memo(HistoryViewImpl);
+HistoryView.displayName = 'HistoryView';

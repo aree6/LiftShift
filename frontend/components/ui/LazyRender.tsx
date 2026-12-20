@@ -1,31 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type RootMargin = `${number}px` | `${number}px ${number}px` | `${number}px ${number}px ${number}px` | `${number}px ${number}px ${number}px ${number}px`;
-
-const parseRootMarginPx = (rootMargin: string): { vertical: number; horizontal: number } => {
-  const nums = rootMargin.trim().split(/\s+/).map((part) => parseFloat(part));
-  if (nums.some((n) => !Number.isFinite(n))) return { vertical: 400, horizontal: 0 };
-  let top = 0;
-  let right = 0;
-  let bottom = 0;
-  let left = 0;
-  if (nums.length === 1) {
-    top = right = bottom = left = nums[0];
-  } else if (nums.length === 2) {
-    top = bottom = nums[0];
-    right = left = nums[1];
-  } else if (nums.length === 3) {
-    top = nums[0];
-    right = left = nums[1];
-    bottom = nums[2];
-  } else {
-    [top, right, bottom, left] = nums;
-  }
-  return {
-    vertical: Math.max(Math.abs(top), Math.abs(bottom)),
-    horizontal: Math.max(Math.abs(right), Math.abs(left)),
-  };
-};
 
 interface LazyRenderProps {
   children: React.ReactNode;
@@ -35,7 +10,8 @@ interface LazyRenderProps {
   rootMargin?: RootMargin;
   threshold?: number;
   once?: boolean;
-  preloadPx?: number;
+  /** Render children immediately on first paint (above-fold content). */
+  eager?: boolean;
 }
 
 export const LazyRender: React.FC<LazyRenderProps> = ({
@@ -46,36 +22,23 @@ export const LazyRender: React.FC<LazyRenderProps> = ({
   rootMargin = '400px 0px',
   threshold = 0.01,
   once = true,
-  preloadPx,
+  eager = false,
 }) => {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(eager);
 
   useEffect(() => {
+    if (eager) return;
     const el = ref.current;
     if (!el) return;
-
-    if (typeof window !== 'undefined') {
-      const rect = el.getBoundingClientRect();
-      const marginPx = parseRootMarginPx(rootMargin);
-      const verticalPreloadPx = preloadPx ?? marginPx.vertical;
-      const horizontalPreloadPx = preloadPx ?? marginPx.horizontal;
-      const inPreloadBand =
-        rect.top <= window.innerHeight + verticalPreloadPx &&
-        rect.bottom >= -verticalPreloadPx &&
-        rect.left <= window.innerWidth + horizontalPreloadPx &&
-        rect.right >= -horizontalPreloadPx;
-      if (inPreloadBand) {
-        setVisible(true);
-        if (once) return;
-      }
-    }
-
     if (typeof window === 'undefined' || !('IntersectionObserver' in window)) {
       setVisible(true);
       return;
     }
 
+    // Let IntersectionObserver do the first visibility check. Reading
+    // getBoundingClientRect here forced a full layout pass during mount on
+    // every lazy boundary, which showed up as long interaction tasks.
     const obs = new IntersectionObserver(
       (entries) => {
         const hit = entries.some((e) => e.isIntersecting);
@@ -88,7 +51,7 @@ export const LazyRender: React.FC<LazyRenderProps> = ({
 
     obs.observe(el);
     return () => obs.disconnect();
-  }, [once, preloadPx, rootMargin, threshold]);
+  }, [eager, once, rootMargin, threshold]);
 
   return (
     <div ref={ref} className={className} style={style}>

@@ -6,12 +6,7 @@ import { Tab } from '../../app/navigation';
 import { SupportLinks } from '../layout/SupportLinks';
 import { TabSkeleton } from '../ui/TabSkeleton';
 import { DashboardSkeleton } from '../dashboard/ui/DashboardSkeleton';
-
-const Dashboard = React.lazy(() => import('../dashboard/ui/Dashboard').then((m) => ({ default: m.Dashboard })));
-const ExerciseView = React.lazy(() => import('../exerciseView/ui/ExerciseView').then((m) => ({ default: m.ExerciseView })));
-const HistoryView = React.lazy(() => import('../historyView/ui/HistoryView').then((m) => ({ default: m.HistoryView })));
-const MuscleAnalysis = React.lazy(() => import('../muscleAnalysis/ui/MuscleAnalysis').then((m) => ({ default: m.MuscleAnalysis })));
-const FlexView = React.lazy(() => import('../flexView/ui/FlexView').then((m) => ({ default: m.FlexView })));
+import { Dashboard, ExerciseView, HistoryView, MuscleAnalysis, FlexView } from './preloadableViews';
 
 type InitialMuscleForAnalysis = { muscleId: string } | null;
 
@@ -22,7 +17,28 @@ type DateRange = { start: Date; end: Date };
 const TabPane: React.FC<{ active: boolean; children: React.ReactNode }> = ({ active, children }) => {
   const lastActiveChildrenRef = React.useRef<React.ReactNode>(children);
   if (active) lastActiveChildrenRef.current = children;
-  return <div hidden={!active}>{lastActiveChildrenRef.current}</div>;
+  return (
+    <div
+      aria-hidden={!active || undefined}
+      inert={!active || undefined}
+      style={
+        active
+          ? undefined
+          : {
+              contentVisibility: 'hidden',
+              position: 'absolute',
+              insetInline: 0,
+              top: 0,
+              height: 0,
+              overflow: 'hidden',
+              visibility: 'hidden',
+              pointerEvents: 'none',
+            }
+      }
+    >
+      {lastActiveChildrenRef.current}
+    </div>
+  );
 };
 
 interface AppTabContentProps {

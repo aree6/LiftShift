@@ -252,7 +252,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = (props) => {
         />
       </div>
 
-      <div className="space-y-2">
+      <div className="space-y-2" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 360px' }}>
         <DashboardSecondaryCharts
           topExerciseMode={topExerciseMode}
           setTopExerciseMode={setTopExerciseMode}
@@ -272,7 +272,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = (props) => {
 
       {/* Paper pair closes the dashboard: it is the most decorative, least
           glanceable content, so it stays below the working charts. */}
-      <div className="space-y-2 pt-2 pb-2">
+      <div
+        className="space-y-2 pt-2 pb-2"
+        style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 576px' }}
+      >
         <DashboardPaperSection
           fullData={fullData}
           dailyData={dailyData}

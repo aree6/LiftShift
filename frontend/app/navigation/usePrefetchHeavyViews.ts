@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { preloadAppModalComponents } from '../../components/modals/preloadableModals';
+import { preloadHeavyViews } from '../../components/app/preloadableViews';
 
 export const usePrefetchHeavyViews = (enabled = true): void => {
   useEffect(() => {
@@ -10,13 +11,10 @@ export const usePrefetchHeavyViews = (enabled = true): void => {
     if (connection?.saveData) return;
 
     // Stagger: firing all four heavy imports in one idle callback contends
-    // with the active tab's own chunk/network on tab switch.
-    const views = [
-      () => import('../../components/exerciseView/ui/ExerciseView'),
-      () => import('../../components/historyView/ui/HistoryView'),
-      () => import('../../components/muscleAnalysis/ui/MuscleAnalysis'),
-      () => import('../../components/flexView/ui/FlexView'),
-    ];
+    // with the active tab's own chunk/network on tab switch. These are the
+    // same loaders the tab render path uses, so a preloaded tab renders
+    // synchronously (no Suspense skeleton frame) on first activation.
+    const views = preloadHeavyViews();
     const timers: Array<ReturnType<typeof setTimeout>> = [];
     let cancelled = false;
     let idleId: number | ReturnType<typeof setTimeout> | undefined;

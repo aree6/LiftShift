@@ -7,12 +7,10 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  ResponsiveContainer,
 } from 'recharts';
 import { Activity, Infinity } from 'lucide-react';
 import { ExerciseStats } from '../../../types';
-import { LazyRender } from '../../ui/LazyRender';
-import { ChartSkeleton } from '../../ui/ChartSkeleton';
+import { ChartAutoSizer } from '../../ui/ChartAutoSizer';
 import { SegmentControl } from '../../ui/SegmentControl';
 import { Reveal } from '../../ui/Reveal';
 import { formatNumber } from '../../../utils/format/formatters';
@@ -271,10 +269,12 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
             Building history, log a few more sessions to see Strength Progression.
           </div>
         ) : (
-          <LazyRender className="w-full h-full" placeholder={<ChartSkeleton className="h-full min-h-[260px]" />}>
-            <ResponsiveContainer width="100%" height="100%">
+          <ChartAutoSizer>
+            {({ width, height }) => (
               <AreaChart
                 key={`${isMobile ? 'm' : selectedStats.name}:${viewMode}:${allAggregationMode}:${weightUnit}:${showUnilateral}`}
+                width={width}
+                height={height}
                 data={chartData}
                 margin={{ top: 10, ...RECHARTS_YAXIS_MARGIN, bottom: 0 }}
               >
@@ -455,8 +455,8 @@ export const ExerciseProgressChart: React.FC<ExerciseProgressChartProps> = ({
                   animationDuration={250}
                 />
               </AreaChart>
-            </ResponsiveContainer>
-          </LazyRender>
+            )}
+          </ChartAutoSizer>
         )}
       </div>
     </Reveal>

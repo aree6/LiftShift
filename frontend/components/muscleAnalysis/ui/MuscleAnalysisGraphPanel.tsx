@@ -3,7 +3,6 @@ import {
   Area,
   ComposedChart,
   Line,
-  ResponsiveContainer,
   Tooltip as RechartsTooltip,
   XAxis,
   YAxis,
@@ -22,6 +21,7 @@ import {
   getVolumeZone,
 } from "../../../utils/muscle/hypertrophy/muscleParams";
 import { useIsMobile } from "../../insights/useIsMobile";
+import { ChartAutoSizer } from "../../ui/ChartAutoSizer";
 import { Reveal } from "../../ui/Reveal";
 
 const usePillSizing = (count: number) =>
@@ -351,6 +351,7 @@ export const MuscleAnalysisGraphPanel: React.FC<MuscleAnalysisGraphPanelProps> =
       }, [zones, legendMax, showOverdrive]);
 
       const isMobileLegend = useIsMobile(768);
+      const shouldAnimateChart = !isMobileLegend;
       const TOTAL_PILLS = isMobileLegend ? 12 : 24;
       const legendPillSizing = usePillSizing(TOTAL_PILLS);
 
@@ -506,11 +507,14 @@ export const MuscleAnalysisGraphPanel: React.FC<MuscleAnalysisGraphPanelProps> =
           <div className="flex-1 min-h-0 px-2 pb-3">
             {trendData.length > 0 ? (
               <div className="h-[180px] sm:h-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart
-                    data={displayDataWithZone}
-                    margin={{ top: 10, right: 20, left: 5, bottom: 0 }}
-                  >
+                <ChartAutoSizer>
+                  {({ width, height }) => (
+                    <ComposedChart
+                      width={width}
+                      height={height}
+                      data={displayDataWithZone}
+                      margin={{ top: 10, right: 20, left: 5, bottom: 0 }}
+                    >
                     <defs>
                       <linearGradient id="zoneGradient" x1="0" y1="0" x2="1" y2="0">
                         {gradientStops.length > 0 && (
@@ -577,6 +581,7 @@ export const MuscleAnalysisGraphPanel: React.FC<MuscleAnalysisGraphPanelProps> =
                       stroke="none"
                       fill="url(#zoneGradient)"
                       mask="url(#zoneAreaTopFadeMaskDef)"
+                      isAnimationActive={shouldAnimateChart}
                       animationDuration={250}
                     />
                     <Line
@@ -587,12 +592,13 @@ export const MuscleAnalysisGraphPanel: React.FC<MuscleAnalysisGraphPanelProps> =
                       fill="none"
                       dot={false}
                       activeDot={{ r: 5, strokeWidth: 0 }}
-                      isAnimationActive={true}
+                      isAnimationActive={shouldAnimateChart}
                       animationDuration={250}
                       markerEnd="url(#graphArrow)"
                     />
                   </ComposedChart>
-                </ResponsiveContainer>
+                  )}
+                </ChartAutoSizer>
               </div>
             ) : (
               <div className="flex items-center justify-center h-full min-h-[180px] text-slate-500 text-xs">

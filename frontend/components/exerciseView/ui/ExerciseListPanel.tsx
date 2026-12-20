@@ -5,8 +5,10 @@ import { ExerciseAssetLookup } from '../../../utils/exercise/exerciseAssetLookup
 import type { ExerciseListSortMode, UseExerciseFiltersReturn } from '../hooks/useExerciseFilters';
 import { ExerciseListRow } from './ExerciseListRow';
 import { Reveal } from '../../ui/Reveal';
+import { useIsMobile } from '../../insights/useIsMobile';
 
-const INITIAL_VISIBLE_ROWS = 18;
+const INITIAL_VISIBLE_ROWS_DESKTOP = 18;
+const INITIAL_VISIBLE_ROWS_MOBILE = 8;
 const LOAD_MORE_ROWS = 24;
 const LOAD_MORE_THRESHOLD_PX = 160;
 
@@ -73,15 +75,17 @@ export const ExerciseListPanel: React.FC<ExerciseListPanelProps> = ({
   const [isSortOpen, setIsSortOpen] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const isMobileList = useIsMobile(1024);
+  const initialVisibleRows = isMobileList ? INITIAL_VISIBLE_ROWS_MOBILE : INITIAL_VISIBLE_ROWS_DESKTOP;
   const [visibleCount, setVisibleCount] = useState(() => {
     const idx = filteredExercises.findIndex((e) => e.name === selectedExerciseName);
-    return Math.min(filteredExercises.length, Math.max(INITIAL_VISIBLE_ROWS, idx >= 0 ? idx + 5 : 0));
+    return Math.min(filteredExercises.length, Math.max(initialVisibleRows, idx >= 0 ? idx + 5 : 0));
   });
 
   useEffect(() => {
     const idx = filteredExercises.findIndex((e) => e.name === selectedExerciseName);
-    setVisibleCount(Math.min(filteredExercises.length, Math.max(INITIAL_VISIBLE_ROWS, idx >= 0 ? idx + 5 : 0)));
-  }, [filteredExercises]);
+    setVisibleCount(Math.min(filteredExercises.length, Math.max(initialVisibleRows, idx >= 0 ? idx + 5 : 0)));
+  }, [filteredExercises, initialVisibleRows]);
 
   useEffect(() => {
     const idx = filteredExercises.findIndex((e) => e.name === selectedExerciseName);
