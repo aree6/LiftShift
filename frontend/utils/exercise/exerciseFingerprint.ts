@@ -34,8 +34,8 @@ export const getFingerprint = (text: string): string => {
     .toLowerCase()
     .replace(APOSTROPHE_RE, '')
     .replace(NON_WORD_RE, ' ')
-    .split(WHITESPACE_RE)
-    .filter(Boolean);
+    .trim()
+    .split(WHITESPACE_RE);
   
   // 3. Apply synonyms and remove fillers
   const processedWords: string[] = [];
@@ -58,7 +58,7 @@ export const getFingerprint = (text: string): string => {
 
   // 5. Join back
   const result = processedWords.join(' ');
-  if (fingerprintCache.size < 5000) fingerprintCache.set(text, result);
+  if (fingerprintCache.size < 20000) fingerprintCache.set(text, result);
   return result;
 };
 
@@ -72,7 +72,7 @@ export const getFingerprintWithoutEquipment = (text: string): string => {
   const fingerprint = getFingerprint(text);
   const words = fingerprint.split(' ').filter((w) => !EQUIPMENT_WORDS.has(w));
   const result = words.join(' ');
-  if (agnosticFingerprintCache.size < 5000) agnosticFingerprintCache.set(text, result);
+  if (agnosticFingerprintCache.size < 20000) agnosticFingerprintCache.set(text, result);
   return result;
 };
 
@@ -96,7 +96,7 @@ export const extractEquipment = (text: string): string | null => {
       else if (word === 'kb') out = 'kettlebell';
       else if (word === 'ez' || word === 'ezbar' || word === 'curlbar') out = 'ezbar';
       else if (word === 'bw' || word === 'bodyweight') out = 'bodyweight';
-      if (equipmentCache.size < 5000) equipmentCache.set(text, out);
+      if (equipmentCache.size < 20000) equipmentCache.set(text, out);
       return out;
     }
   }
@@ -107,13 +107,13 @@ export const extractEquipment = (text: string): string | null => {
     const parenContent = parenMatch[1].toLowerCase();
     for (const eq of EQUIPMENT_WORDS) {
       if (parenContent.includes(eq)) {
-        if (equipmentCache.size < 5000) equipmentCache.set(text, eq);
+        if (equipmentCache.size < 20000) equipmentCache.set(text, eq);
         return eq;
       }
     }
   }
 
-  if (equipmentCache.size < 5000) equipmentCache.set(text, null);
+  if (equipmentCache.size < 20000) equipmentCache.set(text, null);
   return null;
 };
 
@@ -124,8 +124,6 @@ export interface FingerprintIndex {
   agnosticMap: Map<string, string[]>;
   // All exercise names for fuzzy fallback
   allNames: string[];
-  // Original name -> fingerprint (for debugging)
-  nameToFingerprint: Map<string, string>;
   entries: Array<{ fingerprint: string; name: string; parts: string[] }>;
   wordPostings: Map<string, number[]>;
 }
@@ -136,13 +134,10 @@ export interface FingerprintIndex {
 export const buildFingerprintIndex = (exerciseNames: string[]): FingerprintIndex => {
   const exactMap = new Map<string, string>();
   const agnosticMap = new Map<string, string[]>();
-  const nameToFingerprint = new Map<string, string>();
   
   for (const name of exerciseNames) {
     const fingerprint = getFingerprint(name);
     const agnosticFingerprint = getFingerprintWithoutEquipment(name);
-    
-    nameToFingerprint.set(name, fingerprint);
     
     // Exact fingerprint mapping (first one wins for duplicates)
     if (!exactMap.has(fingerprint)) {
@@ -175,7 +170,6 @@ export const buildFingerprintIndex = (exerciseNames: string[]): FingerprintIndex
     exactMap,
     agnosticMap,
     allNames: exerciseNames,
-    nameToFingerprint,
     entries,
     wordPostings,
   };

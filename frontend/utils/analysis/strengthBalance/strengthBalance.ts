@@ -3,7 +3,7 @@ import type { ExerciseAsset } from '../../data/exerciseAssets';
 import { isWarmupSet } from '../classification';
 import { percentile } from '../masterAlgorithm/masterAlgorithmMath';
 import { stripExerciseSourceLabel } from '../../exercise/exerciseSourceLabel';
-import { createExerciseNameResolver, type ExerciseNameResolver } from '../../exercise/exerciseNameResolver';
+import { getAssetNameResolver } from '../../exercise/assetNameResolver';
 import {
   STRENGTH_MOVEMENTS,
   STRENGTH_PAIRS,
@@ -59,28 +59,29 @@ const estimateOneRepMax = (weightKg: number, reps: number): number => {
   return weightKg * (1 + reps / 30);
 };
 
-let resolverCacheRef: Map<string, ExerciseAsset> | null = null;
-let resolverCache: ExerciseNameResolver | null = null;
-
-const getCanonicalResolver = (assetsMap: Map<string, ExerciseAsset>): ExerciseNameResolver => {
-  if (resolverCacheRef === assetsMap && resolverCache) return resolverCache;
-  resolverCache = createExerciseNameResolver(Array.from(assetsMap.keys()));
-  resolverCacheRef = assetsMap;
-  return resolverCache;
-};
+const canonicalNameCacheByAssets = new WeakMap<Map<string, ExerciseAsset>, Map<string, string | null>>();
 
 export const resolveCanonicalName = (
   exerciseTitle: string,
   assetsMap: Map<string, ExerciseAsset>
 ): string | null => {
   if (!exerciseTitle) return null;
+  let cache = canonicalNameCacheByAssets.get(assetsMap);
+  if (!cache) {
+    cache = new Map();
+    canonicalNameCacheByAssets.set(assetsMap, cache);
+  }
+  const cached = cache.get(exerciseTitle);
+  if (cached !== undefined) return cached;
 
   const stripped = stripExerciseSourceLabel(exerciseTitle);
-  if (getMovementForCanonicalName(stripped)) return stripped;
-
-  const resolution = getCanonicalResolver(assetsMap).resolve(stripped);
-  if (resolution.method === 'none' || !resolution.name) return null;
-  return resolution.name;
+  let canonical = getMovementForCanonicalName(stripped) ? stripped : null;
+  if (canonical === null) {
+    const resolution = getAssetNameResolver(assetsMap).resolve(stripped);
+    canonical = resolution.method !== 'none' && resolution.name ? resolution.name : null;
+  }
+  if (cache.size < 8192) cache.set(exerciseTitle, canonical);
+  return canonical;
 };
 
 export const resolveExerciseToMovement = (
@@ -214,17 +215,23 @@ export const computeStrengthBalance = (
   // of the 31 movements re-resolved every set (and computeMovementStrength
   // resolved again), i.e. ~31x the resolver/label-stripping work.
   const movementSets = new Map<MovementId, ResolvedMovementSet[]>();
+  const movementByTitle = new Map<string, { movement: MovementId; canonical: string } | null>();
   for (const set of data) {
-    const canonical = resolveCanonicalName(set.exercise_title, assetsMap);
-    if (!canonical) continue;
-    const movement = getMovementForCanonicalName(canonical);
-    if (!movement) continue;
-    let bucket = movementSets.get(movement);
+    const title = set.exercise_title;
+    let resolved = movementByTitle.get(title);
+    if (resolved === undefined) {
+      const canonical = resolveCanonicalName(title, assetsMap);
+      const movement = canonical ? getMovementForCanonicalName(canonical) : undefined;
+      resolved = canonical && movement ? { movement, canonical } : null;
+      if (movementByTitle.size < 8192) movementByTitle.set(title, resolved);
+    }
+    if (!resolved) continue;
+    let bucket = movementSets.get(resolved.movement);
     if (!bucket) {
       bucket = [];
-      movementSets.set(movement, bucket);
+      movementSets.set(resolved.movement, bucket);
     }
-    bucket.push({ set, canonical });
+    bucket.push({ set, canonical: resolved.canonical });
   }
 
   const strengths = new Map<MovementId, MovementStrength>();

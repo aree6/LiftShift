@@ -40,6 +40,42 @@ const getMatcher = (assetsMap: Map<string, ExerciseAsset>) => {
   return matcherCache;
 };
 
+export const getExerciseAssetPrewarmQueries = (
+  assetsMap: Map<string, ExerciseAsset>,
+  rawNames: readonly string[],
+): string[] => {
+  const lower = getLowerMap(assetsMap);
+  const missing = new Set<string>();
+  for (const raw of rawNames) {
+    const normalized = stripExerciseSourceLabel(raw);
+    if (!normalized) continue;
+    if (assetsMap.has(normalized) || lower.has(normalized.toLowerCase())) continue;
+    missing.add(normalized);
+  }
+  return Array.from(missing);
+};
+
+export const seedExerciseAssetLookupResults = (
+  assetsMap: Map<string, ExerciseAsset>,
+  rawNames: readonly string[],
+  resolvedByNormalized: ReadonlyMap<string, string | null>,
+): void => {
+  if (resultRef !== assetsMap) {
+    resultRef = assetsMap;
+    resultCache = new Map();
+  }
+  const lower = getLowerMap(assetsMap);
+  for (const raw of rawNames) {
+    const normalized = stripExerciseSourceLabel(raw);
+    if (!resolvedByNormalized.has(normalized)) continue;
+    const resolvedName = resolvedByNormalized.get(normalized);
+    const asset = resolvedName
+      ? assetsMap.get(resolvedName) ?? lower.get(resolvedName.toLowerCase())
+      : undefined;
+    if (resultCache.size < 4096) resultCache.set(raw, asset ?? null);
+  }
+};
+
 export const createExerciseAssetLookup = (assetsMap: Map<string, ExerciseAsset>): ExerciseAssetLookup => {
   const lower = getLowerMap(assetsMap);
   if (resultRef !== assetsMap) {

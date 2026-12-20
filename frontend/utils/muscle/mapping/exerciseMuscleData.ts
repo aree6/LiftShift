@@ -75,6 +75,20 @@ const getExerciseResolver = (muscleData: Map<string, ExerciseMuscleData>): Exerc
 
 const lookupResultCache = new WeakMap<Map<string, ExerciseMuscleData>, Map<string, ExerciseMuscleData | null>>();
 
+export const seedExerciseMuscleLookupResults = (
+  muscleData: Map<string, ExerciseMuscleData>,
+  results: ReadonlyMap<string, ExerciseMuscleData | null>,
+): void => {
+  let mapCache = lookupResultCache.get(muscleData);
+  if (!mapCache) {
+    mapCache = new Map();
+    lookupResultCache.set(muscleData, mapCache);
+  }
+  for (const [title, data] of results) {
+    if (mapCache.size < 8192) mapCache.set(title, data);
+  }
+};
+
 /**
  * Look up exercise muscle data with fuzzy name matching.
  * This handles variations in exercise names from different CSV sources.
