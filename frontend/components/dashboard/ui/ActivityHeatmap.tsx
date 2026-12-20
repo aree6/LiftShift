@@ -166,13 +166,24 @@ export const ActivityHeatmap = memo(({
   // the chart is laid out lands on the latest date before first paint.
   const didInitialScrollRef = React.useRef(false);
 
-  React.useLayoutEffect(() => {
+  React.useEffect(() => {
     if (didInitialScrollRef.current) return;
     const el = scrollContainerRef.current;
     if (!el || heatmapData.length === 0) return;
 
-    el.scrollLeft = Math.max(0, el.scrollWidth - el.clientWidth);
-    didInitialScrollRef.current = true;
+    // Write a large offset after the first paint so mounting the dashboard
+    // does not force a synchronous layout of the entire subtree. The browser
+    // clamps to the real maximum; the hide/show chart is below the fold.
+    let cancelled = false;
+    const raf = requestAnimationFrame(() => {
+      if (cancelled) return;
+      el.scrollLeft = 1_000_000;
+      didInitialScrollRef.current = true;
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+    };
   }, [heatmapData]);
 
   const { mode } = useTheme();

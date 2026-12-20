@@ -45,17 +45,15 @@ export default function CountUp({
 
   const formatValue = useCallback(
     (latest: number) => {
-      const hasDecimals = maxDecimals > 0;
-
-      const options: Intl.NumberFormatOptions = {
-        useGrouping: !!separator,
-        minimumFractionDigits: hasDecimals ? maxDecimals : 0,
-        maximumFractionDigits: hasDecimals ? maxDecimals : 0,
-      };
-
-      const formattedNumber = Intl.NumberFormat('en-US', options).format(latest);
-
-      return separator ? formattedNumber.replace(/,/g, separator) : formattedNumber;
+      const fixed = latest.toFixed(maxDecimals);
+      if (!separator) return fixed;
+      const negative = fixed.startsWith('-');
+      const unsigned = negative ? fixed.slice(1) : fixed;
+      const dotIndex = unsigned.indexOf('.');
+      const integerPart = dotIndex >= 0 ? unsigned.slice(0, dotIndex) : unsigned;
+      const fractionPart = dotIndex >= 0 ? unsigned.slice(dotIndex) : '';
+      const grouped = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, '\u0000').replace(/\u0000/g, separator);
+      return `${negative ? '-' : ''}${grouped}${fractionPart}`;
     },
     [maxDecimals, separator]
   );

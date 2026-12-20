@@ -619,6 +619,10 @@ const App: React.FC = () => {
 
   const dataAgeShownRef = useRef(false);
   const prevHasFilterRef = useRef(false);
+  // Reuse the dashboard's PR insights cache for the data-age toast instead of
+  // recomputing the full PR scan 800ms after load.
+  const prToastContextRef = useRef({ data: filteredData, now: filteredEffectiveNow });
+  prToastContextRef.current = { data: filteredData, now: filteredEffectiveNow };
 
   useEffect(() => {
     if (showColdStartOverlay || parsedData.length === 0 || onboarding?.intent === 'initial') {
@@ -652,10 +656,11 @@ const App: React.FC = () => {
         scheduleIdle(() => {
           let prCount = 0;
           try {
+            const { data: toastData, now: toastNow } = prToastContextRef.current;
             const prInsights = computationCache.getOrCompute(
-              flexCacheKeys.prInsights(filterCacheKey),
-              parsedData,
-              () => calculatePRInsights(parsedData, new Date()),
+              flexCacheKeys.prInsights(filterCacheKey, toastNow.getTime()),
+              toastData,
+              () => calculatePRInsights(toastData, toastNow),
               { ttl: 10 * 60 * 1000 }
             );
             prCount = prInsights.recentPRs.filter((pr: any) => {

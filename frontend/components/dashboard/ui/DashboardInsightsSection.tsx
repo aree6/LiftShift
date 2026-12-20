@@ -1,12 +1,8 @@
 import React, { memo } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { InsightsPanel, PlateauAlert, RecentPRsPanel } from '../../insights/InsightCards';
-import { ActivityHeatmap } from './ActivityHeatmap';
-import { TrainingTimelineCard } from '../trainingTimeline/TrainingTimelineCard';
 import { DashboardSummaryCard } from './DashboardSummaryCard';
 import type { WeightUnit } from '../../../utils/storage/localStorage';
-import type { DailySummary } from '../../../types';
-import type { TimelineProgress } from '../../../utils/training/trainingTimeline';
 import type { DashboardSummaryResult } from '../../../utils/analysis/dashboardSummary/dashboardSummary';
 import type { WeeklySetsDashboardResult } from '../../../utils/muscle/analytics/dashboardWeeklySets';
 import { stripExerciseSourceLabel } from '../../../utils/exercise/exerciseSourceLabel';
@@ -24,9 +20,6 @@ interface DashboardInsightsSectionProps {
   activePlateauExercises: any[];
   assetsMap?: Map<string, any> | null;
   assetsLowerMap?: Map<string, any> | null;
-  dailyData: DailySummary[];
-  timelineProgress: TimelineProgress;
-  weeklySetsDashboard: WeeklySetsDashboardResult | null;
   weeklySetsDashboard30d: WeeklySetsDashboardResult | null;
   onStrengthBalanceDetails?: () => void;
 }
@@ -44,9 +37,6 @@ export const DashboardInsightsSection: React.FC<DashboardInsightsSectionProps> =
   activePlateauExercises,
   assetsMap,
   assetsLowerMap,
-  dailyData,
-  timelineProgress,
-  weeklySetsDashboard,
   weeklySetsDashboard30d,
   onStrengthBalanceDetails,
 }) => (
@@ -107,19 +97,6 @@ export const DashboardInsightsSection: React.FC<DashboardInsightsSectionProps> =
       </div>
     )}
 
-    <div style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 150px' }}>
-      <TrainingTimelineCard progress={timelineProgress} />
-    </div>
-
-    <div style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 320px' }}>
-      <ActivityHeatmap
-        dailyData={dailyData}
-        streakInfo={dashboardInsights.streakInfo}
-        consistencySparkline={dashboardInsights.consistencySparkline}
-        onDayClick={onDayClick}
-        now={effectiveNow}
-      />
-    </div>
   </>
 ));
 
