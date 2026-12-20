@@ -33,20 +33,19 @@ const estimateSessionDuration = (setCount: number): number => {
 };
 
 export const getDailySummaries = (data: WorkoutSet[]): DailySummary[] => {
-  // First pass: count sets per session for duration estimation
-  const setsPerSession = new Map<string, number>();
-  for (const set of data) {
-    if (!set.parsedDate || isWarmupSet(set)) continue;
-    const sessionKey = getSessionKey(set);
-    if (sessionKey) {
-      setsPerSession.set(sessionKey, (setsPerSession.get(sessionKey) || 0) + 1);
-    }
-  }
-
   const metaByDate = new Map<string, {
     timestamp: number;
     workoutTitle: string;
-    sessions: Set<string>;
+    durationMinutes: number;
+    totalVolume: number;
+    totalReps: number;
+    setCount: number;
+  }>();
+  const setsPerSession = new Map<string, number>();
+  const seenSessions = new Set<string>();
+  const pendingDurationSessions = new Map<string, {
+    timestamp: number;
+    workoutTitle: string;
     durationMinutes: number;
     totalVolume: number;
     totalReps: number;
@@ -63,7 +62,6 @@ export const getDailySummaries = (data: WorkoutSet[]): DailySummary[] => {
       meta = {
         timestamp: getLocalDayStart(set.parsedDate).getTime(),
         workoutTitle: set.title || 'Workout',
-        sessions: new Set(),
         durationMinutes: 0,
         totalVolume: 0,
         totalReps: 0,
@@ -73,23 +71,28 @@ export const getDailySummaries = (data: WorkoutSet[]): DailySummary[] => {
     }
 
     const sessionKey = getSessionKey(set);
-    if (sessionKey && !meta.sessions.has(sessionKey)) {
-      meta.sessions.add(sessionKey);
+    if (sessionKey && !seenSessions.has(sessionKey)) {
+      seenSessions.add(sessionKey);
       const actualDuration = parseSessionDuration(set.parsedDate, set.end_time);
       if (actualDuration > 0) {
         meta.durationMinutes += actualDuration;
       } else {
-        // Estimate duration based on set count (for apps like Strong that don't provide end time)
-        const sessionSetCount = setsPerSession.get(sessionKey) || 0;
-        meta.durationMinutes += estimateSessionDuration(sessionSetCount);
+        pendingDurationSessions.set(sessionKey, meta);
       }
     }
 
     if (isWarmupSet(set)) continue;
 
+    if (sessionKey) {
+      setsPerSession.set(sessionKey, (setsPerSession.get(sessionKey) || 0) + 1);
+    }
     meta.totalVolume += (set.weight_kg || 0) * (set.reps || 0);
     meta.totalReps += set.reps || 0;
     meta.setCount += getWeeklyVolumeSetWeight(set);
+  }
+
+  for (const [sessionKey, meta] of pendingDurationSessions) {
+    meta.durationMinutes += estimateSessionDuration(setsPerSession.get(sessionKey) || 0);
   }
 
   const summaries: DailySummary[] = [];

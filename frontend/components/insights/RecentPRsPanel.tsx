@@ -4,7 +4,7 @@ import React, { memo, useEffect, useState } from 'react';
 import { Trophy } from 'lucide-react';
 
 import type { PRInsights } from '../../utils/analysis/insights';
-import { getExerciseAssets, type ExerciseAsset } from '../../utils/data/exerciseAssets';
+import { getExerciseAssets, getCachedExerciseAssets, type ExerciseAsset } from '../../utils/data/exerciseAssets';
 import type { WeightUnit } from '../../utils/storage/localStorage';
 import { RecentPRCard } from './RecentPRCard';
 import { Reveal } from '../ui/Reveal';
@@ -20,10 +20,14 @@ interface RecentPRsPanelProps {
 
 export const RecentPRsPanel: React.FC<RecentPRsPanelProps> = memo(function RecentPRsPanel({ prInsights, weightUnit = 'kg', now, onExerciseClick }) {
   const { recentPRs, daysSinceLastPR, prDrought, prFrequency } = prInsights;
-  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(null);
+  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(() => getCachedExerciseAssets());
 
   useEffect(() => {
-    getExerciseAssets().then(setAssetsMap).catch(() => setAssetsMap(new Map()));
+    let cancelled = false;
+    getExerciseAssets()
+      .then((m) => { if (!cancelled) setAssetsMap((prev) => (prev === m ? prev : m)); })
+      .catch(() => { if (!cancelled) setAssetsMap(new Map()); });
+    return () => { cancelled = true; };
   }, []);
 
   if (recentPRs.length === 0) return null;

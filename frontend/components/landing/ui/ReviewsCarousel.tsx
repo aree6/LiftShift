@@ -95,7 +95,7 @@ function MarqueeRow({
   const duration = `${Math.max(30, 110 - speed)}s`;
   const reduceMotion = useReducedMotion();
 
-  // Pause everything when the row scrolls out of view (rAF loop + CSS below).
+  // Pause the CSS marquee when the row scrolls out of view.
   const rootRef = useRef<HTMLDivElement>(null);
   const [rowVisible, setRowVisible] = useState(true);
   useEffect(() => {
@@ -112,114 +112,28 @@ function MarqueeRow({
     return () => io.disconnect();
   }, []);
 
-  // Mobile auto-scroll state
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const isInteractingRef = useRef(false);
-  const accumulatedRef = useRef(0);
-  const lastTsRef = useRef(0);
+  // Pause while the user touches the mobile row, then resume shortly after.
+  const [isTouchPaused, setIsTouchPaused] = useState(false);
   const resumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const handleUpRef = useRef<(() => void) | null>(null);
-
-  const syncAccumulated = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const halfWidth = el.scrollWidth / 2;
-    if (halfWidth <= 0) return;
-    accumulatedRef.current =
-      ((el.scrollLeft % halfWidth) + halfWidth) % halfWidth;
-    lastTsRef.current = performance.now();
-  };
-
-  const onStartInteraction = () => {
-    isInteractingRef.current = true;
+  const pauseForTouch = useCallback(() => {
+    setIsTouchPaused(true);
     if (resumeTimerRef.current) {
       clearTimeout(resumeTimerRef.current);
       resumeTimerRef.current = null;
     }
-
-    if (handleUpRef.current) {
-      document.removeEventListener('pointerup', handleUpRef.current);
-      document.removeEventListener('pointercancel', handleUpRef.current);
-    }
-
-    const handleUp = () => {
-      document.removeEventListener('pointerup', handleUp);
-      document.removeEventListener('pointercancel', handleUp);
-      handleUpRef.current = null;
-      resumeTimerRef.current = setTimeout(() => {
-        isInteractingRef.current = false;
-        syncAccumulated();
-        resumeTimerRef.current = null;
-      }, 1000);
-    };
-    handleUpRef.current = handleUp;
-    document.addEventListener('pointerup', handleUp);
-    document.addEventListener('pointercancel', handleUp);
-  };
-
+  }, []);
+  const scheduleResume = useCallback(() => {
+    if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
+    resumeTimerRef.current = setTimeout(() => {
+      setIsTouchPaused(false);
+      resumeTimerRef.current = null;
+    }, 1000);
+  }, []);
   useEffect(() => {
     return () => {
       if (resumeTimerRef.current) clearTimeout(resumeTimerRef.current);
-      if (handleUpRef.current) {
-        document.removeEventListener('pointerup', handleUpRef.current);
-        document.removeEventListener('pointercancel', handleUpRef.current);
-      }
     };
   }, []);
-
-  // Cache half the track width (measure once + on resize) — reading
-  // scrollWidth inside the rAF tick forced layout 60×/s per row.
-  const halfWidthRef = useRef(0);
-  useEffect(() => {
-    if (!isMobile) return;
-    const el = scrollRef.current;
-    if (!el) return;
-    const measure = () => {
-      const hw = el.scrollWidth / 2;
-      if (hw > 0) halfWidthRef.current = hw;
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [isMobile, items.length]);
-
-  useEffect(() => {
-    if (!isMobile || reduceMotion || !rowVisible) return;
-    const el = scrollRef.current;
-    if (!el) return;
-    let rafId = 0;
-    lastTsRef.current = performance.now();
-    const pxPerSec = 30;
-    const dir = direction === 'left' ? 1 : -1;
-
-    const halfWidth = halfWidthRef.current || el.scrollWidth / 2;
-    if (halfWidth > 0 && dir === -1) {
-      accumulatedRef.current = halfWidth;
-    }
-    el.scrollLeft = accumulatedRef.current;
-
-    const tick = (ts: number) => {
-      if (!isInteractingRef.current) {
-        const hw = halfWidthRef.current;
-        if (hw > 0) {
-          const dt = (ts - lastTsRef.current) / 1000;
-          lastTsRef.current = ts;
-          accumulatedRef.current += dir * pxPerSec * dt;
-          if (accumulatedRef.current >= hw) {
-            accumulatedRef.current -= hw;
-          } else if (accumulatedRef.current < 0) {
-            accumulatedRef.current += hw;
-          }
-          el.scrollLeft = accumulatedRef.current;
-        }
-      }
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [isMobile, direction, rowVisible, reduceMotion]);
 
   const expandFromTarget = (target: HTMLElement, review: ReviewData) => {
     const rect = target.getBoundingClientRect();
@@ -292,45 +206,49 @@ function MarqueeRow({
     );
   };
 
-  // Reduced motion: a plain natively-scrollable row, no rAF loop.
-  // (Single set — clones only exist to make the loop seamless.)
-  if (isMobile && reduceMotion) {
-    return (
-      <div ref={rootRef} className="relative overflow-hidden">
-        <div
-          className="overflow-x-auto overflow-y-hidden"
-          style={{
-            scrollPaddingLeft: '0.5rem',
-            touchAction: 'pan-x',
-          }}
-        >
-          <div className="flex w-max py-1">
-            {items.map((r, i) => card(r, `${r.src}-${i}`))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
+  // Mobile: compositor-driven CSS transform marquee (no per-frame scrollLeft
+  // writes, no horizontal touch trap). Vertical page scrolling passes through.
   if (isMobile) {
     return (
-      <div ref={rootRef} className="relative overflow-hidden">
-        <div
-          ref={scrollRef}
-          className="overflow-x-auto overflow-y-hidden"
-          onPointerDown={onStartInteraction}
-          style={{
-            scrollPaddingLeft: '0.5rem',
-            touchAction: 'pan-x',
-          }}
-        >
-          {/* No trailing padding: the wrap point is exactly half the track,
-              so any asymmetry shows up as a jump every loop. */}
-          <div className="flex w-max py-1">
-            {items.map((r, i) => card(r, `${r.src}-${i}`))}
-            {items.map((r, i) => card(r, `${r.src}-clone-${i}`, true))}
+      <div ref={rootRef} className="relative overflow-hidden" style={{ contain: 'paint' }}>
+        {reduceMotion ? (
+          <div className="overflow-x-auto overflow-y-hidden" style={{ scrollPaddingLeft: '0.5rem' }}>
+            <div className="flex w-max py-1">
+              {items.map((r, i) => card(r, `${r.src}-${i}`))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <>
+            <style>{`
+              @keyframes ${uid} {
+                0%   { transform: translate3d(${from}%, 0, 0); }
+                100% { transform: translate3d(${to}%, 0, 0); }
+              }
+              .${uid} {
+                display: flex;
+                width: fit-content;
+                animation: ${uid} ${duration} linear infinite;
+                backface-visibility: hidden;
+                will-change: transform;
+              }
+            `}</style>
+            <div
+              className={uid}
+              style={{
+                ...(isPaused || !rowVisible || isTouchPaused ? { animationPlayState: 'paused' } : undefined),
+                touchAction: 'pan-y',
+              }}
+              onPointerDown={pauseForTouch}
+              onPointerUp={scheduleResume}
+              onPointerCancel={scheduleResume}
+              onPointerLeave={scheduleResume}
+            >
+              {/* Exactly two copies: the wrap point is half the track. */}
+              {items.map((r, i) => card(r, `${r.src}-${i}`))}
+              {items.map((r, i) => card(r, `${r.src}-clone-${i}`, true))}
+            </div>
+          </>
+        )}
       </div>
     );
   }
@@ -672,7 +590,7 @@ export const ReviewsCarousel: React.FC<{ className?: string }> = ({
   }, []);
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div ref={containerRef} className={`relative overflow-x-clip ${className}`}>
       {/* Header section */}
       <section
         className="mb-9"
@@ -710,7 +628,7 @@ export const ReviewsCarousel: React.FC<{ className?: string }> = ({
 
       {/* Full-width marquee */}
       <div
-        className="relative"
+        className="relative overflow-hidden"
         style={{
           width: '100vw',
           marginLeft: 'calc(-50vw + 50%)',

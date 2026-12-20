@@ -154,17 +154,50 @@ const ANATOMY_PHRASES: readonly AnatomyPhrase[] = Array.from(phraseGroups, ([phr
   return b.tokens.join(' ').length - a.tokens.join(' ').length;
 });
 
+const anatomyPhrasesByFirstToken = new Map<string, AnatomyPhrase[]>();
+for (const phrase of ANATOMY_PHRASES) {
+  const first = phrase.tokens[0];
+  if (!first) continue;
+  const list = anatomyPhrasesByFirstToken.get(first);
+  if (list) list.push(phrase);
+  else anatomyPhrasesByFirstToken.set(first, [phrase]);
+}
+const anatomyPhraseOrder = new Map<AnatomyPhrase, number>();
+ANATOMY_PHRASES.forEach((phrase, index) => anatomyPhraseOrder.set(phrase, index));
+const anatomyMatchCache = new Map<string, ExerciseAnatomyMatch>();
+
 /**
  * Finds the longest anatomy phrases in a normalized token list. Matching a
  * phrase consumes its tokens, so "biceps femoris" resolves to Hamstrings
  * before the shorter "biceps" term can claim it.
  */
 export const matchExerciseAnatomyTokens = (tokens: readonly string[]): ExerciseAnatomyMatch => {
+  const cacheKey = tokens.join(' ');
+  const cached = anatomyMatchCache.get(cacheKey);
+  if (cached) return cached;
+
   const groups = new Set<string>();
   const matchedTokens = new Set<string>();
   const consumed = new Set<number>();
 
-  for (const phrase of ANATOMY_PHRASES) {
+  const relevantPhrases: AnatomyPhrase[] = [];
+  const seenPhrases = new Set<AnatomyPhrase>();
+  for (const token of tokens) {
+    const phrases = anatomyPhrasesByFirstToken.get(token);
+    if (!phrases) continue;
+    for (const phrase of phrases) {
+      if (seenPhrases.has(phrase)) continue;
+      seenPhrases.add(phrase);
+      relevantPhrases.push(phrase);
+    }
+  }
+  if (relevantPhrases.length > 1) {
+    relevantPhrases.sort(
+      (a, b) => (anatomyPhraseOrder.get(a) ?? 0) - (anatomyPhraseOrder.get(b) ?? 0)
+    );
+  }
+
+  for (const phrase of relevantPhrases) {
     const size = phrase.tokens.length;
     if (size === 0 || size > tokens.length) continue;
 
@@ -189,7 +222,9 @@ export const matchExerciseAnatomyTokens = (tokens: readonly string[]): ExerciseA
     }
   }
 
-  return { groups, tokens: matchedTokens };
+  const result = { groups, tokens: matchedTokens };
+  if (anatomyMatchCache.size < 10000) anatomyMatchCache.set(cacheKey, result);
+  return result;
 };
 
 const groupsForMuscleValue = (value: string | undefined): ReadonlySet<string> => {

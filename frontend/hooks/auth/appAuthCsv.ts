@@ -2,9 +2,9 @@ import { WeightUnit } from '../../utils/storage/localStorage';
 import type { DataSourceChoice } from '../../utils/storage/dataSourceStorage';
 import { addCombinedDataSource, saveLastCsvPlatform, saveLastLoginMethod, saveSetupComplete } from '../../utils/storage/dataSourceStorage';
 import { getHevyUsernameOrEmail } from '../../utils/storage/hevyCredentialsStorage';
-import { clearCSVData, saveCSVData } from '../../utils/storage/localStorage';
+import { clearCSVData, startCSVDataSave } from '../../utils/storage/localStorage';
 import { clearHistoryTruncation } from '../../app/state/historyTruncation';
-import { identifyPersonalRecords } from '../../utils/analysis/core';
+import { enrichPersonalRecordsAsync } from '../../utils/analysis/core/prEnrichAsync';
 import { getErrorMessage } from '../../app/ui';
 import { parseWorkoutCSVAsyncWithUnit, ParseWorkoutCsvResult } from '../../utils/csv/csvParser';
 import { parseMotraCSV } from '../../utils/csv/motraParser';
@@ -23,6 +23,17 @@ export const runCsvImport = (
   deps.setLoadingKind('csv');
   deps.setIsAnalyzing(true);
   const startedAt = deps.startProgress();
+  // Start loading the dashboard chunk and exercise catalog while the file is
+  // read/parsed so first mount does not wait on a Suspense fallback.
+  void import('../../components/app/preloadableViews')
+    .then((m) => m.Dashboard.preload())
+    .catch(() => {});
+  void import('../../utils/data/exerciseAssets')
+    .then((m) => m.getExerciseAssets())
+    .catch(() => {});
+  void import('../../utils/muscle/mapping')
+    .then((m) => m.loadExerciseMuscleData())
+    .catch(() => {});
 
   const xlsxMimeTypes = new Set([
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -59,25 +70,33 @@ export const runCsvImport = (
 
       const unit = unitOverride ?? deps.weightUnit;
       const isMotraFormat = platform === 'motra' || (platform === 'other' && text.includes('Workout Start'));
+      // Compress in a worker while the CSV parses so large imports never block
+      // the main thread (and the loading animation stays smooth).
+      const pendingSave = startCSVDataSave(text);
       const parsePromise = isMotraFormat
         ? parseMotraCSV(text, { unit })
         : parseWorkoutCSVAsyncWithUnit(text, { unit });
 
       parsePromise
-        .then((result: ParseWorkoutCsvResult) => {
+        .then(async (result: ParseWorkoutCsvResult) => {
+          const prewarmPromise = import('../../utils/exercise/exercisePrewarm')
+            .then((m) => m.prewarmExerciseLookups(result.sets))
+            .catch(() => {});
           // Persist BEFORE updating app state: if the compressed write fails
           // (quota), setup must not be marked complete and the dashboard must
           // not switch to data a reload would lose. Clear any stale CSV so
           // the next startup can't resurrect the previous import either.
-          if (!saveCSVData(text)) {
+          if (!(await pendingSave.wait())) {
             clearCSVData();
             trackEvent('csv_import_error', { platform });
             deps.setCsvImportError('Could not save your CSV — your browser storage is full. Free up space and try again.');
             return;
           }
 
-          const enriched = identifyPersonalRecords(result.sets);
-          const sourced = enriched.map((s) => ({ ...s, source: platform }));
+          const [sourced] = await Promise.all([
+            enrichPersonalRecordsAsync(result.sets, platform),
+            prewarmPromise,
+          ]);
           trackEvent('csv_import_success', {
             platform,
             unit,

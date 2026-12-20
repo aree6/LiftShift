@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type RootMargin = `${number}px` | `${number}px ${number}px` | `${number}px ${number}px ${number}px` | `${number}px ${number}px ${number}px ${number}px`;
 
@@ -10,7 +10,8 @@ interface LazyRenderProps {
   rootMargin?: RootMargin;
   threshold?: number;
   once?: boolean;
-  preloadPx?: number;
+  /** Render children immediately on first paint (above-fold content). */
+  eager?: boolean;
 }
 
 export const LazyRender: React.FC<LazyRenderProps> = ({
@@ -21,29 +22,23 @@ export const LazyRender: React.FC<LazyRenderProps> = ({
   rootMargin = '400px 0px',
   threshold = 0.01,
   once = true,
-  preloadPx = 400,
+  eager = false,
 }) => {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(eager);
 
   useEffect(() => {
+    if (eager) return;
     const el = ref.current;
     if (!el) return;
-
-    if (typeof window !== 'undefined') {
-      const rect = el.getBoundingClientRect();
-      const inPreloadBand = rect.top <= window.innerHeight + preloadPx && rect.bottom >= -preloadPx;
-      if (inPreloadBand) {
-        setVisible(true);
-        if (once) return;
-      }
-    }
-
     if (typeof window === 'undefined' || !('IntersectionObserver' in window)) {
       setVisible(true);
       return;
     }
 
+    // Let IntersectionObserver do the first visibility check. Reading
+    // getBoundingClientRect here forced a full layout pass during mount on
+    // every lazy boundary, which showed up as long interaction tasks.
     const obs = new IntersectionObserver(
       (entries) => {
         const hit = entries.some((e) => e.isIntersecting);
@@ -56,7 +51,7 @@ export const LazyRender: React.FC<LazyRenderProps> = ({
 
     obs.observe(el);
     return () => obs.disconnect();
-  }, [once, preloadPx, rootMargin, threshold]);
+  }, [eager, once, rootMargin, threshold]);
 
   return (
     <div ref={ref} className={className} style={style}>

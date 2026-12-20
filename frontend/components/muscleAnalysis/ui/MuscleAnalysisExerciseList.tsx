@@ -7,6 +7,7 @@ import type { MuscleVolumeThresholds } from '../../../utils/muscle/hypertrophy/m
 import { ChevronDown } from 'lucide-react';
 import { stripExerciseSourceLabel } from '../../../utils/exercise/exerciseSourceLabel';
 import { SEMI_FANCY_FONT } from '../../../utils/ui/uiConstants';
+import { useIsMobile } from '../../insights/useIsMobile';
 
 interface MuscleAnalysisExerciseListProps {
   contributingExercises: Array<{ name: string; sets: number; primarySets: number; secondarySets: number; strengthTrend: number | null; strengthLabel: string | null }>;
@@ -34,6 +35,7 @@ export const MuscleAnalysisExerciseList: React.FC<MuscleAnalysisExerciseListProp
   secondarySetMultiplier,
 }) => {
   const [displayCount, setDisplayCount] = useState(INITIAL_DISPLAY_COUNT);
+  const isBelowSm = useIsMobile(640);
   const displayedExercises = contributingExercises.slice(0, displayCount);
   const hasMore = displayCount < contributingExercises.length;
 
@@ -123,24 +125,26 @@ export const MuscleAnalysisExerciseList: React.FC<MuscleAnalysisExerciseListProp
                   </div>
                 </div>
 
-                <div className="hidden sm:flex w-[5.25rem] justify-end">
-                  <div className="h-full w-[5.25rem] rounded-md p-1">
-                    <div className="h-full w-full flex items-center justify-center">
-                      <BodyMap
-                        onPartClick={() => { }}
-                        selectedPart={null}
-                        muscleVolumes={exMuscleVolumes}
-                        maxVolume={exMuscleMaxVol}
-                        volumeThresholds={volumeThresholds}
-                        useExerciseColors
-                        compact
-                        compactFill
-                        gender={bodyMapGender}
-                        stroke={{ width: 5, color: '#484a68', opacity: 0.8 }}
-                      />
+                {!isBelowSm && (
+                  <div className="hidden sm:flex w-[5.25rem] justify-end">
+                    <div className="h-full w-[5.25rem] rounded-md p-1">
+                      <div className="h-full w-full flex items-center justify-center">
+                        <BodyMap
+                          onPartClick={() => { }}
+                          selectedPart={null}
+                          muscleVolumes={exMuscleVolumes}
+                          maxVolume={exMuscleMaxVol}
+                          volumeThresholds={volumeThresholds}
+                          useExerciseColors
+                          compact
+                          compactFill
+                          gender={bodyMapGender}
+                          stroke={{ width: 5, color: '#484a68', opacity: 0.8 }}
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
               </div>
             </button>
           );

@@ -2,7 +2,7 @@ import type { WeightUnit } from '../../utils/storage/localStorage';
 import type { DataSourceChoice } from '../../utils/storage/dataSourceStorage';
 import { parseWorkoutCSVAsyncWithUnit, type ParseWorkoutCsvResult } from '../../utils/csv/csvParser';
 import { parseMotraCSV } from '../../utils/csv/motraParser';
-import { identifyPersonalRecords } from '../../utils/analysis/core';
+import { enrichPersonalRecordsAsync } from '../../utils/analysis/core/prEnrichAsync';
 import { clearCSVData } from '../../utils/storage/localStorage';
 import { saveSetupComplete } from '../../utils/storage/dataSourceStorage';
 import { getErrorMessage } from '../ui/appErrorMessages';
@@ -33,6 +33,15 @@ export const loadCsvAuto = async (
   deps.setLoadingKind('csv');
   deps.setIsAnalyzing(true);
   const startedAt = deps.startProgress();
+  void import('../../components/app/preloadableViews')
+    .then((m) => m.Dashboard.preload())
+    .catch(() => {});
+  void import('../../utils/data/exerciseAssets')
+    .then((m) => m.getExerciseAssets())
+    .catch(() => {});
+  void import('../../utils/muscle/mapping')
+    .then((m) => m.loadExerciseMuscleData())
+    .catch(() => {});
 
   const isMotraFormat = options.platform === 'motra' || (options.platform === 'other' && options.storedCSV.includes('Workout Start'));
   const parsePromise = isMotraFormat
@@ -51,8 +60,13 @@ export const loadCsvAuto = async (
       return false;
     }
 
-    const enriched = identifyPersonalRecords(result.sets);
-    const sourced = enriched.map((s) => ({ ...s, source: options.platform }));
+    const prewarmPromise = import('../../utils/exercise/exercisePrewarm')
+      .then((m) => m.prewarmExerciseLookups(result.sets))
+      .catch(() => {});
+    const [sourced] = await Promise.all([
+      enrichPersonalRecordsAsync(result.sets, options.platform),
+      prewarmPromise,
+    ]);
     deps.setParsedData(sourced);
     options.clearLoginErrors();
     deps.setCsvImportError(null);

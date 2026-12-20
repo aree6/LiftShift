@@ -25,6 +25,7 @@ export const ExerciseThumbnail: React.FC<ExerciseThumbnailProps> = ({
 }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const videoRef = useRef<HTMLVideoElement>(null);
+    const shouldPlayRef = useRef(false);
     const [shouldPlay, setShouldPlay] = useState(false);
     const [isHovered, setIsHovered] = useState(false);
 
@@ -39,10 +40,14 @@ export const ExerciseThumbnail: React.FC<ExerciseThumbnailProps> = ({
             (entries) => {
                 entries.forEach((entry) => {
                     if (entry.isIntersecting) {
-                        setShouldPlay(true);
+                        if (!shouldPlayRef.current) {
+                            shouldPlayRef.current = true;
+                            setShouldPlay(true);
+                        }
                         // Optional: Set preload to auto when in view or close to view
                         if (videoRef.current) videoRef.current.preload = "auto";
-                    } else {
+                    } else if (shouldPlayRef.current) {
+                        shouldPlayRef.current = false;
                         setShouldPlay(false);
                         if (videoRef.current) {
                             videoRef.current.pause();

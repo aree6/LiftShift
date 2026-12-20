@@ -7,6 +7,7 @@ const csvStorage = createCompressedStorageManager(CSV_STORAGE_KEY);
 // Returns false when the compressed write fails (quota) so import flows can
 // surface the error instead of marking setup complete on unpersisted data.
 export const saveCSVData = (value: string): boolean => csvStorage.set(value);
+export const startCSVDataSave = (value: string): ReturnType<typeof csvStorage.startSave> => csvStorage.startSave(value);
 export const getCSVData = csvStorage.get;
 export const hasCSVData = csvStorage.has;
 export const clearCSVData = csvStorage.clear;

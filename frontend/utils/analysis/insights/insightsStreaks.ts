@@ -16,9 +16,23 @@ export interface StreakInfo {
   consistencyScore: number;
 }
 
+const streakCache = new WeakMap<WorkoutSet[], Map<number, StreakInfo>>();
+
 export const calculateStreakInfo = (data: WorkoutSet[], now: Date = new Date(0)): StreakInfo => {
+  const nowTs = now.getTime();
+  let byTime = streakCache.get(data);
+  const cached = byTime?.get(nowTs);
+  if (cached) return cached;
+  const computeAndStore = (value: StreakInfo): StreakInfo => {
+    if (!byTime) {
+      byTime = new Map();
+      streakCache.set(data, byTime);
+    }
+    if (byTime.size < 8) byTime.set(nowTs, value);
+    return value;
+  };
   if (data.length === 0) {
-    return {
+    return computeAndStore({
       currentStreak: 0,
       longestStreak: 0,
       isOnStreak: false,
@@ -28,7 +42,7 @@ export const calculateStreakInfo = (data: WorkoutSet[], now: Date = new Date(0))
       totalWeeksTracked: 0,
       weeksWithWorkouts: 0,
       consistencyScore: 0,
-    };
+    });
   }
 
   const workoutDates = new Set<string>();
@@ -58,7 +72,7 @@ export const calculateStreakInfo = (data: WorkoutSet[], now: Date = new Date(0))
 
   const sortedDates = Array.from(workoutDates).sort();
   if (sortedDates.length === 0) {
-    return {
+    return computeAndStore({
       currentStreak: 0,
       longestStreak: 0,
       isOnStreak: false,
@@ -68,7 +82,7 @@ export const calculateStreakInfo = (data: WorkoutSet[], now: Date = new Date(0))
       totalWeeksTracked: 0,
       weeksWithWorkouts: 0,
       consistencyScore: 0,
-    };
+    });
   }
 
   const firstDate = new Date(sortedDates[0]);
@@ -122,7 +136,7 @@ export const calculateStreakInfo = (data: WorkoutSet[], now: Date = new Date(0))
   if (currentStreak >= 4) streakType = 'hot';
   else if (currentStreak >= 2) streakType = 'warm';
 
-  return {
+  return computeAndStore({
     currentStreak,
     longestStreak,
     isOnStreak: hasThisWeek || hasLastWeek,
@@ -132,5 +146,5 @@ export const calculateStreakInfo = (data: WorkoutSet[], now: Date = new Date(0))
     totalWeeksTracked,
     weeksWithWorkouts,
     consistencyScore,
-  };
+  });
 };

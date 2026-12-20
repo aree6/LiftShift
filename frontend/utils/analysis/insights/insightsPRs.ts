@@ -34,11 +34,25 @@ const normalizeDisplayImprovement = (pr: RecentPR): RecentPR => {
   };
 };
 
+const prInsightsCache = new WeakMap<WorkoutSet[], Map<number, PRInsights>>();
+
 export const calculatePRInsights = (data: WorkoutSet[], now: Date = new Date(0)): PRInsights => {
+  const nowTs = now.getTime();
+  let byTime = prInsightsCache.get(data);
+  const cached = byTime?.get(nowTs);
+  if (cached) return cached;
+  const computeAndStore = (value: PRInsights): PRInsights => {
+    if (!byTime) {
+      byTime = new Map();
+      prInsightsCache.set(data, byTime);
+    }
+    if (byTime.size < 8) byTime.set(nowTs, value);
+    return value;
+  };
   const sorted = sortSetsChronologically(data);
 
   if (sorted.length === 0) {
-    return {
+    return computeAndStore({
       daysSinceLastPR: 0,
       lastPRDate: null,
       lastPRExercise: null,
@@ -48,7 +62,7 @@ export const calculatePRInsights = (data: WorkoutSet[], now: Date = new Date(0))
       totalPRs: 0,
       totalSilverPRs: 0,
       recentSilverPRs: [],
-    };
+    });
   }
 
   const { goldPRs, silverPRs } = detectGoldAndSilverPRs(sorted, SILVER_PR_WINDOW_DAYS, now);
@@ -100,7 +114,7 @@ export const calculatePRInsights = (data: WorkoutSet[], now: Date = new Date(0))
   const recentGoldCount = goldPRs.filter((pr) => pr.date >= thirtyDaysAgo).length;
   const prFrequency = Math.round((recentGoldCount / (30 / 7)) * 10) / 10;
 
-  return {
+  return computeAndStore({
     daysSinceLastPR,
     lastPRDate: lastGoldPR?.date ?? null,
     lastPRExercise: lastGoldPR?.exercise ?? null,
@@ -110,5 +124,5 @@ export const calculatePRInsights = (data: WorkoutSet[], now: Date = new Date(0))
     totalPRs: goldPRs.length,
     totalSilverPRs: silverPRs.length,
     recentSilverPRs,
-  };
+  });
 };

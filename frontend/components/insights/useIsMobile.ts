@@ -1,39 +1,38 @@
 import { useEffect, useState } from 'react';
 
+let cachedViewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
+
 const readIsMobile = (breakpoint: number): boolean => {
   if (typeof window === 'undefined') return false;
-  return window.innerWidth < breakpoint;
+  return cachedViewportWidth < breakpoint;
 };
 
 type BreakpointSubscription = {
   listeners: Set<() => void>;
-  cleanup: () => void;
 };
 
-// One MediaQueryList listener per breakpoint shared by every mounted
-// useIsMobile caller. Previously each instance (cards, rows, charts) attached
-// its own matchMedia listener — dozens on a single dashboard tab.
+// One listener set per breakpoint shared by every mounted useIsMobile caller.
 const breakpointSubscriptions = new Map<number, BreakpointSubscription>();
+let resizeListenersAttached = false;
+
+const attachViewportListeners = (): void => {
+  if (resizeListenersAttached || typeof window === 'undefined') return;
+  resizeListenersAttached = true;
+  const refresh = () => {
+    cachedViewportWidth = window.innerWidth;
+    breakpointSubscriptions.forEach((subscription) => {
+      subscription.listeners.forEach((fn) => fn());
+    });
+  };
+  window.addEventListener('resize', refresh, { passive: true });
+  window.addEventListener('orientationchange', refresh, { passive: true });
+};
 
 const subscribeToBreakpoint = (breakpoint: number, listener: () => void): (() => void) => {
+  attachViewportListeners();
   let subscription = breakpointSubscriptions.get(breakpoint);
   if (!subscription) {
-    const listeners = new Set<() => void>();
-    const notify = () => {
-      listeners.forEach((fn) => fn());
-    };
-    let cleanup = () => {};
-    if (typeof window !== 'undefined') {
-      if (typeof window.matchMedia === 'function') {
-        const mq = window.matchMedia(`(max-width: ${breakpoint - 1}px)`);
-        mq.addEventListener?.('change', notify);
-        cleanup = () => mq.removeEventListener?.('change', notify);
-      } else {
-        window.addEventListener('resize', notify);
-        cleanup = () => window.removeEventListener('resize', notify);
-      }
-    }
-    subscription = { listeners, cleanup };
+    subscription = { listeners: new Set() };
     breakpointSubscriptions.set(breakpoint, subscription);
   }
 
@@ -43,14 +42,13 @@ const subscribeToBreakpoint = (breakpoint: number, listener: () => void): (() =>
     if (!current) return;
     current.listeners.delete(listener);
     if (current.listeners.size === 0) {
-      current.cleanup();
       breakpointSubscriptions.delete(breakpoint);
     }
   };
 };
 
-// Hook to detect mobile view. Initializes from the real viewport so mobile
-// doesn't render desktop layout first and then remount charts on the effect.
+// Hook to detect mobile view. Initializes from a cached viewport width so
+// mounting many cards never triggers synchronous layout reads in effects.
 export const useIsMobile = (breakpoint: number = 768): boolean => {
   const [isMobile, setIsMobile] = useState(() => readIsMobile(breakpoint));
 

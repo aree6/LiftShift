@@ -1,12 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { ExerciseStats, WorkoutSet } from '../../../types';
-import { getExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
+import { getExerciseAssets, getCachedExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
 import { createExerciseAssetLookup, ExerciseAssetLookup } from '../../../utils/exercise/exerciseAssetLookup';
-import { loadExerciseMuscleData, ExerciseMuscleData, toMuscleVolumeMap } from '../../../utils/muscle/mapping';
+import { loadExerciseMuscleData, getCachedExerciseMuscleData, ExerciseMuscleData, toMuscleVolumeMap } from '../../../utils/muscle/mapping';
 import { ExerciseTrendMode, WeightUnit, getSmartFilterMode } from '../../../utils/storage/localStorage';
 import { summarizeExerciseHistory, analyzeExerciseTrendCore, type ExerciseSessionEntry } from '../../../utils/analysis/exerciseTrend';
 import { getRechartsCategoricalTicks, getRechartsTickIndexMap } from '../../../utils/chart/chartEnhancements';
-import { prefetchMuscleData, schedulePrefetch } from '../../../utils/prefetch/prefetchStrategies';
 import { getVolumeThresholds } from '../../../utils/muscle/hypertrophy/muscleParams';
 import { useTrainingLevel } from '../../../hooks/app/useTrainingLevel';
 
@@ -39,7 +38,7 @@ interface ExerciseViewProps {
   secondarySetMultiplier?: number;
 }
 
-export const ExerciseView: React.FC<ExerciseViewProps> = ({
+const ExerciseViewImpl: React.FC<ExerciseViewProps> = ({
   stats,
   filteredData,
   filterCacheKey,
@@ -74,8 +73,10 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   // Calculate user's training level for personalized volume thresholds
   const { trainingLevel } = useTrainingLevel(filteredData, effectiveNow);
 
-  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(null);
-  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(new Map());
+  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(() => getCachedExerciseAssets());
+  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(
+    () => getCachedExerciseMuscleData() ?? new Map(),
+  );
 
   const {
     searchTerm,
@@ -145,23 +146,12 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
   useEffect(() => {
     let mounted = true;
     getExerciseAssets()
-      .then((m) => { if (mounted) setAssetsMap(m); })
-      .catch(() => setAssetsMap(new Map()));
+      .then((m) => { if (mounted) setAssetsMap((prev) => (prev === m ? prev : m)); })
+      .catch(() => { if (mounted) setAssetsMap(new Map()); });
     loadExerciseMuscleData()
-      .then((m) => { if (mounted) setExerciseMuscleData(m); });
+      .then((m) => { if (mounted) setExerciseMuscleData((prev) => (prev === m ? prev : m)); });
     return () => { mounted = false; };
   }, []);
-
-  // Prefetch Muscle Analysis data when idle on Exercise view
-  useEffect(() => {
-    if (!assetsMap || filteredData.length === 0) return;
-
-    const cancel = schedulePrefetch(() => {
-      prefetchMuscleData(filterCacheKey, filteredData, assetsMap, effectiveNow, secondarySetMultiplier);
-    });
-
-    return cancel;
-  }, [filterCacheKey, filteredData, assetsMap, effectiveNow, secondarySetMultiplier]);
 
   const selectedSessions = useMemo(() => {
     if (!selectedStats) return [] as ExerciseSessionEntry[];
@@ -317,20 +307,23 @@ export const ExerciseView: React.FC<ExerciseViewProps> = ({
             tickIndexMap={tickIndexMap}
           />
           {isBelowLg && (
-          <div className="lg:hidden">
-            <ExerciseOverviewCard
-              selectedStats={selectedStats}
-              assetLookup={assetLookup}
-              bodyMapGender={bodyMapGender}
-              selectedExerciseMuscleInfo={selectedExerciseMuscleInfo}
-              selectedExerciseMuscleVolumes={selectedExerciseMuscleVolumes}
-              selectedExerciseMuscleMaxVolume={selectedExerciseMuscleMaxVolume}
-              volumeThresholds={volumeThresholds}
-            />
-          </div>
+            <div className="lg:hidden">
+              <ExerciseOverviewCard
+                selectedStats={selectedStats}
+                assetLookup={assetLookup}
+                bodyMapGender={bodyMapGender}
+                selectedExerciseMuscleInfo={selectedExerciseMuscleInfo}
+                selectedExerciseMuscleVolumes={selectedExerciseMuscleVolumes}
+                selectedExerciseMuscleMaxVolume={selectedExerciseMuscleMaxVolume}
+                volumeThresholds={volumeThresholds}
+              />
+            </div>
           )}
         </>
       )}
     </div>
   );
 };
+
+export const ExerciseView = React.memo(ExerciseViewImpl);
+ExerciseView.displayName = 'ExerciseView';

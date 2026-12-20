@@ -13,7 +13,6 @@ import { FlexHeader } from '../parts/FlexHeader';
 import { FLEX_CARDS } from '../utils/flexViewConstants';
 import { useFlexAssets } from '../hooks/useFlexAssets';
 import { useFlexFocus } from '../hooks/useFlexFocus';
-import { useFlexMuscleHeatmap } from '../hooks/useFlexMuscleHeatmap';
 import { useFlexInsights } from '../hooks/useFlexInsights';
 import { useFlexStats } from '../hooks/useFlexStats';
 
@@ -32,7 +31,7 @@ interface FlexViewProps {
   filterCacheKey?: string;
 }
 
-export const FlexView: React.FC<FlexViewProps> = ({
+const FlexViewImpl: React.FC<FlexViewProps> = ({
   data,
   filtersSlot,
   weightUnit = 'kg' as WeightUnit,
@@ -53,7 +52,7 @@ export const FlexView: React.FC<FlexViewProps> = ({
     setVolumeCardTheme(cardTheme);
   }, [cardTheme]);
 
-  const { assetLookup, exerciseMuscleData } = useFlexAssets();
+  const { assetLookup, exerciseMuscleData, assetsMap } = useFlexAssets();
   const effectiveNow = useMemo(() => now ?? getEffectiveNowFromWorkoutData(data), [now, data]);
 
   // Desktop users get the receipt pair (manifest + ledger) in the dashboard
@@ -76,7 +75,6 @@ export const FlexView: React.FC<FlexViewProps> = ({
     [isDesktop],
   );
 
-  const ytdMuscleHeatmap = useFlexMuscleHeatmap(data, effectiveNow, exerciseMuscleData, secondarySetMultiplier);
   const stats = useFlexStats({
     data,
     weightUnit,
@@ -84,6 +82,8 @@ export const FlexView: React.FC<FlexViewProps> = ({
     assetLookup,
     effectiveNow,
     secondarySetMultiplier,
+    filterCacheKey,
+    assetsVersion: assetsMap.size,
   });
 
   const { streakInfo, prInsights, topPRExercises } = useFlexInsights({
@@ -119,7 +119,10 @@ export const FlexView: React.FC<FlexViewProps> = ({
       prInsights={prInsights}
       topPRExercises={topPRExercises}
       effectiveYear={effectiveNow.getFullYear()}
-      muscleHeatmap={ytdMuscleHeatmap}
+      exerciseMuscleData={exerciseMuscleData}
+      filterCacheKey={filterCacheKey ?? 'all'}
+      secondarySetMultiplier={secondarySetMultiplier}
+      assetsVersion={assetsMap.size}
       bodyMapGender={bodyMapGender}
       effectiveNow={effectiveNow}
     />
@@ -152,5 +155,8 @@ export const FlexView: React.FC<FlexViewProps> = ({
     </div>
   );
 };
+
+export const FlexView = React.memo(FlexViewImpl);
+FlexView.displayName = 'FlexView';
 
 export default FlexView;

@@ -16,6 +16,7 @@ import { EQUIPMENT_WORDS, FILLER_WORDS, WORD_SYNONYMS } from './exerciseFingerpr
  */
 const fingerprintCache = new Map<string, string>();
 const equipmentCache = new Map<string, string | null>();
+const agnosticFingerprintCache = new Map<string, string>();
 const APOSTROPHE_RE = /['']/g;
 const NON_WORD_RE = /[^\w\s]/g;
 const WHITESPACE_RE = /\s+/g;
@@ -28,16 +29,13 @@ export const getFingerprint = (text: string): string => {
   const cached = fingerprintCache.get(text);
   if (cached !== undefined) return cached;
 
-  // 1. Lowercase and remove special characters
-  const normalized = text
+  // 1. Lowercase and remove special characters, then split on whitespace.
+  const words = text
     .toLowerCase()
-    .replace(APOSTROPHE_RE, '')  // Remove apostrophes
-    .replace(NON_WORD_RE, ' ')  // Replace special chars with space
-    .replace(WHITESPACE_RE, ' ')  // Normalize whitespace
-    .trim();
-  
-  // 2. Split into words
-  const words = normalized.split(' ').filter(Boolean);
+    .replace(APOSTROPHE_RE, '')
+    .replace(NON_WORD_RE, ' ')
+    .trim()
+    .split(WHITESPACE_RE);
   
   // 3. Apply synonyms and remove fillers
   const processedWords: string[] = [];
@@ -60,7 +58,7 @@ export const getFingerprint = (text: string): string => {
 
   // 5. Join back
   const result = processedWords.join(' ');
-  if (fingerprintCache.size < 5000) fingerprintCache.set(text, result);
+  if (fingerprintCache.size < 20000) fingerprintCache.set(text, result);
   return result;
 };
 
@@ -69,14 +67,13 @@ export const getFingerprint = (text: string): string => {
  */
 export const getFingerprintWithoutEquipment = (text: string): string => {
   if (!text) return '';
-  
-  // Get base fingerprint first
+  const cached = agnosticFingerprintCache.get(text);
+  if (cached !== undefined) return cached;
   const fingerprint = getFingerprint(text);
-  
-  // Remove equipment words
-  const words = fingerprint.split(' ').filter(w => !EQUIPMENT_WORDS.has(w));
-  
-  return words.join(' ');
+  const words = fingerprint.split(' ').filter((w) => !EQUIPMENT_WORDS.has(w));
+  const result = words.join(' ');
+  if (agnosticFingerprintCache.size < 20000) agnosticFingerprintCache.set(text, result);
+  return result;
 };
 
 /**
@@ -99,7 +96,7 @@ export const extractEquipment = (text: string): string | null => {
       else if (word === 'kb') out = 'kettlebell';
       else if (word === 'ez' || word === 'ezbar' || word === 'curlbar') out = 'ezbar';
       else if (word === 'bw' || word === 'bodyweight') out = 'bodyweight';
-      if (equipmentCache.size < 5000) equipmentCache.set(text, out);
+      if (equipmentCache.size < 20000) equipmentCache.set(text, out);
       return out;
     }
   }
@@ -110,13 +107,13 @@ export const extractEquipment = (text: string): string | null => {
     const parenContent = parenMatch[1].toLowerCase();
     for (const eq of EQUIPMENT_WORDS) {
       if (parenContent.includes(eq)) {
-        if (equipmentCache.size < 5000) equipmentCache.set(text, eq);
+        if (equipmentCache.size < 20000) equipmentCache.set(text, eq);
         return eq;
       }
     }
   }
 
-  if (equipmentCache.size < 5000) equipmentCache.set(text, null);
+  if (equipmentCache.size < 20000) equipmentCache.set(text, null);
   return null;
 };
 
@@ -127,8 +124,8 @@ export interface FingerprintIndex {
   agnosticMap: Map<string, string[]>;
   // All exercise names for fuzzy fallback
   allNames: string[];
-  // Original name -> fingerprint (for debugging)
-  nameToFingerprint: Map<string, string>;
+  entries: Array<{ fingerprint: string; name: string; parts: string[] }>;
+  wordPostings: Map<string, number[]>;
 }
 
 /**
@@ -137,13 +134,10 @@ export interface FingerprintIndex {
 export const buildFingerprintIndex = (exerciseNames: string[]): FingerprintIndex => {
   const exactMap = new Map<string, string>();
   const agnosticMap = new Map<string, string[]>();
-  const nameToFingerprint = new Map<string, string>();
   
   for (const name of exerciseNames) {
     const fingerprint = getFingerprint(name);
     const agnosticFingerprint = getFingerprintWithoutEquipment(name);
-    
-    nameToFingerprint.set(name, fingerprint);
     
     // Exact fingerprint mapping (first one wins for duplicates)
     if (!exactMap.has(fingerprint)) {
@@ -157,12 +151,27 @@ export const buildFingerprintIndex = (exerciseNames: string[]): FingerprintIndex
       agnosticMap.set(agnosticFingerprint, existing);
     }
   }
+
+  const entries: Array<{ fingerprint: string; name: string; parts: string[] }> = [];
+  const wordPostings = new Map<string, number[]>();
+  let entryIndex = 0;
+  for (const [fingerprint, name] of exactMap.entries()) {
+    const parts = fingerprint ? fingerprint.split(' ') : [];
+    entries.push({ fingerprint, name, parts });
+    for (const word of parts) {
+      const postings = wordPostings.get(word);
+      if (postings) postings.push(entryIndex);
+      else wordPostings.set(word, [entryIndex]);
+    }
+    entryIndex += 1;
+  }
   
   return {
     exactMap,
     agnosticMap,
     allNames: exerciseNames,
-    nameToFingerprint,
+    entries,
+    wordPostings,
   };
 };
 
@@ -196,7 +205,9 @@ export const findBestMatch = (
   // Tier 2: Subset match (user fingerprint contained in master OR vice versa)
   const subsetCandidates: Array<{ name: string; score: number }> = [];
   
-  for (const [masterFingerprint, masterName] of index.exactMap.entries()) {
+  for (const entry of index.entries ?? Array.from(index.exactMap.entries()).map(([fingerprint, name]) => ({ fingerprint, name, parts: [] }))) {
+    const masterFingerprint = entry.fingerprint;
+    const masterName = entry.name;
     // Check if user's fingerprint is subset of master
     if (masterFingerprint.includes(userFingerprint) || userFingerprint.includes(masterFingerprint)) {
       // Score by how close the lengths are (prefer shorter/more specific matches)
@@ -253,8 +264,25 @@ export const findBestMatch = (
   const userImportant = [...userWords].filter(w => IMPORTANT_WORDS.has(w));
   let bestFuzzy: { name: string; score: number } | null = null;
 
-  for (const [masterFingerprint, masterName] of index.exactMap.entries()) {
-    const masterParts = masterFingerprint.split(' ');
+  const entries = index.entries ?? Array.from(index.exactMap.entries()).map(([fingerprint, name]) => ({
+    fingerprint,
+    name,
+    parts: fingerprint ? fingerprint.split(' ') : [],
+  }));
+  let candidateMask: Uint8Array | null = null;
+  if (index.wordPostings) {
+    candidateMask = new Uint8Array(entries.length);
+    for (const word of userWords) {
+      const postings = index.wordPostings.get(word);
+      if (!postings) continue;
+      for (const posting of postings) candidateMask[posting] = 1;
+    }
+  }
+
+  for (let entryIndex = 0; entryIndex < entries.length; entryIndex += 1) {
+    if (candidateMask && !candidateMask[entryIndex]) continue;
+    const entry = entries[entryIndex];
+    const masterParts = entry.parts.length ? entry.parts : entry.fingerprint ? entry.fingerprint.split(' ') : [];
     let intersection = 0;
     for (const w of masterParts) {
       if (userWords.has(w)) intersection++;
@@ -274,7 +302,7 @@ export const findBestMatch = (
     const score = importantMatch ? jaccard * 1.2 : jaccard;
     
     if (score > 0.4 && (!bestFuzzy || score > bestFuzzy.score)) {
-      bestFuzzy = { name: masterName, score };
+      bestFuzzy = { name: entry.name, score };
     }
   }
   
@@ -291,9 +319,15 @@ export const findBestMatch = (
  */
 export const createFingerprintMatcher = (exerciseNames: string[]) => {
   const index = buildFingerprintIndex(exerciseNames);
-  
-  return {
-    match: (userInput: string) => findBestMatch(userInput, index),
-    index,
+  const matchCache = new Map<string, MatchResult>();
+
+  const match = (userInput: string): MatchResult => {
+    const cached = matchCache.get(userInput);
+    if (cached) return cached;
+    const result = findBestMatch(userInput, index);
+    if (matchCache.size < 4096) matchCache.set(userInput, result);
+    return result;
   };
+
+  return { match, index };
 };

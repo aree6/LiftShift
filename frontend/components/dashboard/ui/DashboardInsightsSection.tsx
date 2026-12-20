@@ -1,12 +1,8 @@
 import React, { memo } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { InsightsPanel, PlateauAlert, RecentPRsPanel } from '../../insights/InsightCards';
-import { ActivityHeatmap } from './ActivityHeatmap';
-import { TrainingTimelineCard } from '../trainingTimeline/TrainingTimelineCard';
 import { DashboardSummaryCard } from './DashboardSummaryCard';
 import type { WeightUnit } from '../../../utils/storage/localStorage';
-import type { DailySummary } from '../../../types';
-import type { TimelineProgress } from '../../../utils/training/trainingTimeline';
 import type { DashboardSummaryResult } from '../../../utils/analysis/dashboardSummary/dashboardSummary';
 import type { WeeklySetsDashboardResult } from '../../../utils/muscle/analytics/dashboardWeeklySets';
 import { stripExerciseSourceLabel } from '../../../utils/exercise/exerciseSourceLabel';
@@ -24,9 +20,6 @@ interface DashboardInsightsSectionProps {
   activePlateauExercises: any[];
   assetsMap?: Map<string, any> | null;
   assetsLowerMap?: Map<string, any> | null;
-  dailyData: DailySummary[];
-  timelineProgress: TimelineProgress;
-  weeklySetsDashboard: WeeklySetsDashboardResult | null;
   weeklySetsDashboard30d: WeeklySetsDashboardResult | null;
   onStrengthBalanceDetails?: () => void;
 }
@@ -44,9 +37,6 @@ export const DashboardInsightsSection: React.FC<DashboardInsightsSectionProps> =
   activePlateauExercises,
   assetsMap,
   assetsLowerMap,
-  dailyData,
-  timelineProgress,
-  weeklySetsDashboard,
   weeklySetsDashboard30d,
   onStrengthBalanceDetails,
 }) => (
@@ -68,7 +58,7 @@ export const DashboardInsightsSection: React.FC<DashboardInsightsSectionProps> =
     <RecentPRsPanel prInsights={dashboardInsights.prInsights} weightUnit={weightUnit} now={effectiveNow} onExerciseClick={onExerciseClick} />
 
     {activePlateauExercises.length > 0 && (
-      <div className="bg-black/20 border border-amber-500/10 rounded-xl p-4" style={{ backgroundColor: 'rgb(var(--panel-rgb) / 0.5)' }}>
+      <div className="bg-black/20 border border-amber-500/10 rounded-xl p-4" style={{ backgroundColor: 'rgb(var(--panel-rgb) / 0.5)', contentVisibility: 'auto', containIntrinsicSize: 'auto 150px' }}>
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
             <div className="p-1.5 rounded-lg bg-amber-500/10">
@@ -107,15 +97,6 @@ export const DashboardInsightsSection: React.FC<DashboardInsightsSectionProps> =
       </div>
     )}
 
-    <TrainingTimelineCard progress={timelineProgress} />
-
-    <ActivityHeatmap
-      dailyData={dailyData}
-      streakInfo={dashboardInsights.streakInfo}
-      consistencySparkline={dashboardInsights.consistencySparkline}
-      onDayClick={onDayClick}
-      now={effectiveNow}
-    />
   </>
 ));
 

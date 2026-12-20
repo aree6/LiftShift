@@ -85,12 +85,52 @@ export function createStorageManager<T>({
 // throwing) can stop callers from marking setup complete on data that was
 // never persisted. The first write of a large CSV is exactly where quota
 // exhaustion bites.
+const compressInWorker = (text: string): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./csvCompressionWorker.ts', import.meta.url), {
+      type: 'module',
+      name: 'csv-compression',
+    });
+    const cleanup = () => {
+      worker.onmessage = null;
+      worker.onerror = null;
+      worker.terminate();
+    };
+    worker.onmessage = (event: MessageEvent<{ compressed?: string; error?: string }>) => {
+      const data = event.data ?? {};
+      cleanup();
+      if (typeof data.compressed === 'string') resolve(data.compressed);
+      else reject(new Error(data.error || 'CSV compression failed'));
+    };
+    worker.onerror = (event) => {
+      cleanup();
+      reject(new Error(event.message || 'CSV compression worker error'));
+    };
+    worker.postMessage({ text });
+  });
+
+export interface PendingCompressedSave {
+  wait: () => Promise<boolean>;
+}
+
 export function createCompressedStorageManager(key: string): {
   get: () => string | null;
   set: (value: string | null) => boolean;
+  startSave: (value: string | null) => PendingCompressedSave;
   clear: () => void;
   has: () => boolean;
 } {
+  const set = (value: string | null): boolean => {
+    try {
+      const compressed = LZString.compressToUTF16(value ?? '');
+      localStorage.setItem(key, compressed);
+      return true;
+    } catch (error) {
+      console.error(`Failed to save ${key} to local storage:`, error);
+      return false;
+    }
+  };
+
   return {
     get: (): string | null => {
       try {
@@ -103,15 +143,41 @@ export function createCompressedStorageManager(key: string): {
         return null;
       }
     },
-    set: (value: string | null): boolean => {
-      try {
-        const compressed = LZString.compressToUTF16(value ?? '');
-        localStorage.setItem(key, compressed);
-        return true;
-      } catch (error) {
-        console.error(`Failed to save ${key} to local storage:`, error);
-        return false;
+    set,
+    startSave: (value: string | null): PendingCompressedSave => {
+      let workerPromise: Promise<string> | null = null;
+      if (typeof Worker !== 'undefined') {
+        try {
+          workerPromise = compressInWorker(value ?? '');
+        } catch {
+          workerPromise = null;
+        }
       }
+      let result: Promise<boolean> | null = null;
+      return {
+        wait: () => {
+          if (!result) {
+            result = (async () => {
+              if (workerPromise) {
+                try {
+                  const compressed = await workerPromise;
+                  try {
+                    localStorage.setItem(key, compressed);
+                    return true;
+                  } catch (error) {
+                    console.error(`Failed to save ${key} to local storage:`, error);
+                    return false;
+                  }
+                } catch {
+                  // Fall back to the synchronous path if the worker fails.
+                }
+              }
+              return set(value);
+            })();
+          }
+          return result;
+        },
+      };
     },
     clear: (): void => {
       try {

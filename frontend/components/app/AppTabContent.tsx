@@ -6,18 +6,40 @@ import { Tab } from '../../app/navigation';
 import { SupportLinks } from '../layout/SupportLinks';
 import { TabSkeleton } from '../ui/TabSkeleton';
 import { DashboardSkeleton } from '../dashboard/ui/DashboardSkeleton';
-
-const Dashboard = React.lazy(() => import('../dashboard/ui/Dashboard').then((m) => ({ default: m.Dashboard })));
-const ExerciseView = React.lazy(() => import('../exerciseView/ui/ExerciseView').then((m) => ({ default: m.ExerciseView })));
-const HistoryView = React.lazy(() => import('../historyView/ui/HistoryView').then((m) => ({ default: m.HistoryView })));
-const MuscleAnalysis = React.lazy(() => import('../muscleAnalysis/ui/MuscleAnalysis').then((m) => ({ default: m.MuscleAnalysis })));
-const FlexView = React.lazy(() => import('../flexView/ui/FlexView').then((m) => ({ default: m.FlexView })));
+import { Dashboard, ExerciseView, HistoryView, MuscleAnalysis, FlexView } from './preloadableViews';
 
 type InitialMuscleForAnalysis = { muscleId: string } | null;
 
 type WeeklySetsWindow = 'all' | '7d' | '30d' | '365d';
 
 type DateRange = { start: Date; end: Date };
+
+const TabPane: React.FC<{ active: boolean; children: React.ReactNode }> = ({ active, children }) => {
+  const lastActiveChildrenRef = React.useRef<React.ReactNode>(children);
+  if (active) lastActiveChildrenRef.current = children;
+  return (
+    <div
+      aria-hidden={!active || undefined}
+      inert={!active || undefined}
+      style={
+        active
+          ? undefined
+          : {
+              contentVisibility: 'hidden',
+              position: 'absolute',
+              insetInline: 0,
+              top: 0,
+              height: 0,
+              overflow: 'hidden',
+              visibility: 'hidden',
+              pointerEvents: 'none',
+            }
+      }
+    >
+      {lastActiveChildrenRef.current}
+    </div>
+  );
+};
 
 interface AppTabContentProps {
   mainRef: React.RefObject<HTMLElement | null>;
@@ -87,105 +109,119 @@ export const AppTabContent: React.FC<AppTabContentProps> = ({
   secondarySetMultiplier,
   now,
 }) => {
+  const mountedTabsRef = React.useRef<Set<Tab>>(new Set([activeTab]));
+  mountedTabsRef.current.add(activeTab);
+  const mountedTabs = mountedTabsRef.current;
+
   return (
     <main
       ref={mainRef}
       aria-busy={isTabPending}
       className={`flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain bg-black/20 px-2 py-0 sm:px-3 sm:py-0 md:px-1 md:py-0 lg:px-2 lg:py-0 transition-opacity duration-150 ${isTabPending ? 'opacity-70' : ''}`}
     >
-      {activeTab === Tab.DASHBOARD && (
-        <Suspense fallback={<DashboardSkeleton />}>
-          <Dashboard
-            dailyData={dailySummaries}
-            exerciseStats={exerciseStats}
-            parsedData={parsedData}
-            filteredData={filteredData}
-            filterCacheKey={filterCacheKey}
-            filtersSlot={filtersSlot}
-            stickyHeader={hasActiveCalendarFilter}
-            onDayClick={onDayClick}
-            onMuscleClick={onMuscleClick}
-            onExerciseClick={onExerciseClick}
-            bodyMapGender={bodyMapGender}
-            weightUnit={weightUnit}
-            secondarySetMultiplier={secondarySetMultiplier}
-            exerciseTrendMode={exerciseTrendMode}
-            now={now}
-          />
-        </Suspense>
+      {mountedTabs.has(Tab.DASHBOARD) && (
+        <TabPane active={activeTab === Tab.DASHBOARD}>
+          <Suspense fallback={<DashboardSkeleton />}>
+            <Dashboard
+              dailyData={dailySummaries}
+              exerciseStats={exerciseStats}
+              parsedData={parsedData}
+              filteredData={filteredData}
+              filterCacheKey={filterCacheKey}
+              filtersSlot={filtersSlot}
+              stickyHeader={hasActiveCalendarFilter}
+              onDayClick={onDayClick}
+              onMuscleClick={onMuscleClick}
+              onExerciseClick={onExerciseClick}
+              bodyMapGender={bodyMapGender}
+              weightUnit={weightUnit}
+              secondarySetMultiplier={secondarySetMultiplier}
+              exerciseTrendMode={exerciseTrendMode}
+              now={now}
+            />
+          </Suspense>
+        </TabPane>
       )}
-      {activeTab === Tab.EXERCISES && (
-        <Suspense fallback={<TabSkeleton rows={5} />}>
-          <ExerciseView
-            stats={exerciseStats}
-            filteredData={filteredData}
-            filterCacheKey={filterCacheKey}
-            filtersSlot={filtersSlot}
-            highlightedExercise={highlightedExercise}
-            onHighlightApplied={onHighlightApplied}
-            onExerciseClick={onExerciseClick}
-            weightUnit={weightUnit}
-            exerciseTrendMode={exerciseTrendMode}
-            bodyMapGender={bodyMapGender}
-            stickyHeader={hasActiveCalendarFilter}
-            now={now}
-            secondarySetMultiplier={secondarySetMultiplier}
-          />
-        </Suspense>
+      {mountedTabs.has(Tab.EXERCISES) && (
+        <TabPane active={activeTab === Tab.EXERCISES}>
+          <Suspense fallback={<TabSkeleton rows={5} />}>
+            <ExerciseView
+              stats={exerciseStats}
+              filteredData={filteredData}
+              filterCacheKey={filterCacheKey}
+              filtersSlot={filtersSlot}
+              highlightedExercise={highlightedExercise}
+              onHighlightApplied={onHighlightApplied}
+              onExerciseClick={onExerciseClick}
+              weightUnit={weightUnit}
+              exerciseTrendMode={exerciseTrendMode}
+              bodyMapGender={bodyMapGender}
+              stickyHeader={hasActiveCalendarFilter}
+              now={now}
+              secondarySetMultiplier={secondarySetMultiplier}
+            />
+          </Suspense>
+        </TabPane>
       )}
-      {activeTab === Tab.HISTORY && (
-        <Suspense fallback={<TabSkeleton rows={5} />}>
-          <HistoryView
-            data={filteredData}
-            filterCacheKey={filterCacheKey}
-            filtersSlot={filtersSlot}
-            weightUnit={weightUnit}
-            bodyMapGender={bodyMapGender}
-            stickyHeader={hasActiveCalendarFilter}
-            onExerciseClick={onExerciseClick}
-            onDayTitleClick={onHistoryDayTitleClick}
-            targetDate={targetHistoryDate}
-            onTargetDateConsumed={onTargetHistoryDateConsumed}
-            now={now}
-            secondarySetMultiplier={secondarySetMultiplier}
-          />
-        </Suspense>
+      {mountedTabs.has(Tab.HISTORY) && (
+        <TabPane active={activeTab === Tab.HISTORY}>
+          <Suspense fallback={<TabSkeleton rows={5} />}>
+            <HistoryView
+              data={filteredData}
+              filterCacheKey={filterCacheKey}
+              filtersSlot={filtersSlot}
+              weightUnit={weightUnit}
+              bodyMapGender={bodyMapGender}
+              stickyHeader={hasActiveCalendarFilter}
+              onExerciseClick={onExerciseClick}
+              onDayTitleClick={onHistoryDayTitleClick}
+              targetDate={targetHistoryDate}
+              onTargetDateConsumed={onTargetHistoryDateConsumed}
+              now={now}
+              secondarySetMultiplier={secondarySetMultiplier}
+            />
+          </Suspense>
+        </TabPane>
       )}
-      {activeTab === Tab.MUSCLE_ANALYSIS && (
-        <Suspense fallback={<TabSkeleton rows={6} />}>
-          <MuscleAnalysis
-            data={filteredData}
-            lifetimeData={parsedData}
-            filterCacheKey={filterCacheKey}
-            filtersSlot={filtersSlot}
-            onExerciseClick={onExerciseClick}
-            initialMuscle={initialMuscleForAnalysis}
-            initialWeeklySetsWindow={initialWeeklySetsWindow}
-            onInitialMuscleConsumed={onInitialMuscleConsumed}
-            bodyMapGender={bodyMapGender}
-            stickyHeader={hasActiveCalendarFilter}
-            now={now}
-            secondarySetMultiplier={secondarySetMultiplier}
-            exerciseTrendMode={exerciseTrendMode}
-            exerciseStats={exerciseStats}
-          />
-        </Suspense>
+      {mountedTabs.has(Tab.MUSCLE_ANALYSIS) && (
+        <TabPane active={activeTab === Tab.MUSCLE_ANALYSIS}>
+          <Suspense fallback={<TabSkeleton rows={6} />}>
+            <MuscleAnalysis
+              data={filteredData}
+              lifetimeData={parsedData}
+              filterCacheKey={filterCacheKey}
+              filtersSlot={filtersSlot}
+              onExerciseClick={onExerciseClick}
+              initialMuscle={initialMuscleForAnalysis}
+              initialWeeklySetsWindow={initialWeeklySetsWindow}
+              onInitialMuscleConsumed={onInitialMuscleConsumed}
+              bodyMapGender={bodyMapGender}
+              stickyHeader={hasActiveCalendarFilter}
+              now={now}
+              secondarySetMultiplier={secondarySetMultiplier}
+              exerciseTrendMode={exerciseTrendMode}
+              exerciseStats={exerciseStats}
+            />
+          </Suspense>
+        </TabPane>
       )}
-      {activeTab === Tab.FLEX && (
-        <Suspense fallback={<TabSkeleton rows={4} />}>
-          <FlexView
-            data={filteredData}
-            filtersSlot={filtersSlot}
-            weightUnit={weightUnit}
-            dailySummaries={dailySummaries}
-            exerciseStats={exerciseStats}
-            stickyHeader={hasActiveCalendarFilter}
-            bodyMapGender={bodyMapGender}
-            now={now}
-            secondarySetMultiplier={secondarySetMultiplier}
-            filterCacheKey={filterCacheKey}
-          />
-        </Suspense>
+      {mountedTabs.has(Tab.FLEX) && (
+        <TabPane active={activeTab === Tab.FLEX}>
+          <Suspense fallback={<TabSkeleton rows={4} />}>
+            <FlexView
+              data={filteredData}
+              filtersSlot={filtersSlot}
+              weightUnit={weightUnit}
+              dailySummaries={dailySummaries}
+              exerciseStats={exerciseStats}
+              stickyHeader={hasActiveCalendarFilter}
+              bodyMapGender={bodyMapGender}
+              now={now}
+              secondarySetMultiplier={secondarySetMultiplier}
+              filterCacheKey={filterCacheKey}
+            />
+          </Suspense>
+        </TabPane>
       )}
 
       <div className="hidden sm:block mt-5">

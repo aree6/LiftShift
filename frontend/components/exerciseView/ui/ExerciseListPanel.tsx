@@ -5,6 +5,12 @@ import { ExerciseAssetLookup } from '../../../utils/exercise/exerciseAssetLookup
 import type { ExerciseListSortMode, UseExerciseFiltersReturn } from '../hooks/useExerciseFilters';
 import { ExerciseListRow } from './ExerciseListRow';
 import { Reveal } from '../../ui/Reveal';
+import { useIsMobile } from '../../insights/useIsMobile';
+
+const INITIAL_VISIBLE_ROWS_DESKTOP = 18;
+const INITIAL_VISIBLE_ROWS_MOBILE = 8;
+const LOAD_MORE_ROWS = 24;
+const LOAD_MORE_THRESHOLD_PX = 160;
 
 interface ExerciseListPanelProps {
   searchTerm: string;
@@ -44,10 +50,12 @@ export const ExerciseListPanel: React.FC<ExerciseListPanelProps> = ({
   setSelectedExerciseName,
 }) => {
   const handleSelect = useCallback((exerciseName: string) => {
+    // Update local selection immediately so the tapped row, summary, chart,
+    // and body map respond on the same frame even while the URL query update
+    // is scheduled.
+    setSelectedExerciseName(exerciseName);
     if (onExerciseClick) {
       onExerciseClick(exerciseName);
-    } else {
-      setSelectedExerciseName(exerciseName);
     }
     
     // Auto-scroll on mobile to show the exercise details below
@@ -66,6 +74,34 @@ export const ExerciseListPanel: React.FC<ExerciseListPanelProps> = ({
 
   const [isSortOpen, setIsSortOpen] = useState(false);
   const sortRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const isMobileList = useIsMobile(1024);
+  const initialVisibleRows = isMobileList ? INITIAL_VISIBLE_ROWS_MOBILE : INITIAL_VISIBLE_ROWS_DESKTOP;
+  const [visibleCount, setVisibleCount] = useState(() => {
+    const idx = filteredExercises.findIndex((e) => e.name === selectedExerciseName);
+    return Math.min(filteredExercises.length, Math.max(initialVisibleRows, idx >= 0 ? idx + 5 : 0));
+  });
+
+  useEffect(() => {
+    const idx = filteredExercises.findIndex((e) => e.name === selectedExerciseName);
+    setVisibleCount(Math.min(filteredExercises.length, Math.max(initialVisibleRows, idx >= 0 ? idx + 5 : 0)));
+  }, [filteredExercises, initialVisibleRows]);
+
+  useEffect(() => {
+    const idx = filteredExercises.findIndex((e) => e.name === selectedExerciseName);
+    if (idx >= visibleCount) {
+      setVisibleCount(Math.min(filteredExercises.length, idx + 5));
+    }
+  }, [selectedExerciseName, filteredExercises, visibleCount]);
+
+  const handleListScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - LOAD_MORE_THRESHOLD_PX) {
+      setVisibleCount((prev) =>
+        prev < filteredExercises.length ? Math.min(filteredExercises.length, prev + LOAD_MORE_ROWS) : prev,
+      );
+    }
+  }, [filteredExercises.length]);
 
   // Stable per-name ref callbacks (identity memoized per exercise name):
   // mount writes the node, unmount writes null — same contract as before,
@@ -180,8 +216,12 @@ export const ExerciseListPanel: React.FC<ExerciseListPanelProps> = ({
       </div>
 
       <div className="flex-1 bg-black/20 border border-slate-700/50 rounded-lg overflow-hidden flex flex-col min-h-0">
-        <div className="overflow-y-auto p-1.5 space-y-0.5 custom-scrollbar flex-1">
-          {filteredExercises.map((exercise) => {
+        <div
+          ref={listRef}
+          onScroll={handleListScroll}
+          className="overflow-y-auto p-1.5 space-y-0.5 custom-scrollbar flex-1"
+        >
+          {filteredExercises.slice(0, visibleCount).map((exercise) => {
             const status = statusMap[exercise.name];
             const isSelected = selectedExerciseName === exercise.name;
             const asset = assetLookup?.getAsset(exercise.name);

@@ -89,6 +89,9 @@ export function useAppCalendarFilters({
   // per set was the dominant filter INP cost).
   const filteredData = useMemo(() => {
     const wantMonth = selectedMonth !== 'all';
+    if (!wantMonth && !selectedDay && normalizedWeeks.length === 0 && !normalizedRange) {
+      return parsedData;
+    }
     return parsedData.filter(d => {
       const pd = d.parsedDate;
       if (!pd) return false;

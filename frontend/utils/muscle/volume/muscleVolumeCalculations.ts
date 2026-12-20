@@ -23,11 +23,13 @@ export interface WeeklyMuscleVolume {
   totalSets: number;
 }
 
-export const calculateMuscleVolume = async (
+export const computeMuscleVolumeSync = (
   data: WorkoutSet[],
   exerciseMuscleData: Map<string, ExerciseMuscleData>,
-  secondarySetMultiplier: number = 0.5
-): Promise<Map<string, MuscleVolumeEntry>> => {
+  secondarySetMultiplier: number = 0.5,
+  options?: { trackExercises?: boolean }
+): Map<string, MuscleVolumeEntry> => {
+  const trackExercises = options?.trackExercises !== false;
   const muscleVolume = new Map<string, MuscleVolumeEntry>();
 
   // Initialize all muscles
@@ -68,10 +70,12 @@ export const calculateMuscleVolume = async (
           const entry = muscleVolume.get(svgId);
           if (!entry) continue;
           entry.sets += factor;
-          const exerciseEntry = entry.exercises.get(set.exercise_title) || { sets: 0, primarySets: 0, secondarySets: 0 };
-          exerciseEntry.sets += factor;
-          exerciseEntry.primarySets += factor;
-          entry.exercises.set(set.exercise_title, exerciseEntry);
+          if (trackExercises) {
+            const exerciseEntry = entry.exercises.get(set.exercise_title) || { sets: 0, primarySets: 0, secondarySets: 0 };
+            exerciseEntry.sets += factor;
+            exerciseEntry.primarySets += factor;
+            entry.exercises.set(set.exercise_title, exerciseEntry);
+          }
         }
       }
       continue;
@@ -85,10 +89,12 @@ export const calculateMuscleVolume = async (
       const entry = muscleVolume.get(svgId);
       if (!entry) continue;
       entry.sets += factor;
-      const exerciseEntry = entry.exercises.get(set.exercise_title) || { sets: 0, primarySets: 0, secondarySets: 0 };
-      exerciseEntry.sets += factor;
-      exerciseEntry.primarySets += factor;
-      entry.exercises.set(set.exercise_title, exerciseEntry);
+      if (trackExercises) {
+        const exerciseEntry = entry.exercises.get(set.exercise_title) || { sets: 0, primarySets: 0, secondarySets: 0 };
+        exerciseEntry.sets += factor;
+        exerciseEntry.primarySets += factor;
+        entry.exercises.set(set.exercise_title, exerciseEntry);
+      }
     }
 
     // Handle secondary muscles (each counts as secondarySetMultiplier sets, weighted by set type)
@@ -101,16 +107,26 @@ export const calculateMuscleVolume = async (
         const entry = muscleVolume.get(svgId);
         if (!entry) continue;
         entry.sets += secondaryIncrement;
-        const exerciseEntry = entry.exercises.get(set.exercise_title) || { sets: 0, primarySets: 0, secondarySets: 0 };
-        exerciseEntry.sets += secondaryIncrement;
-        exerciseEntry.secondarySets += secondaryIncrement;
-        entry.exercises.set(set.exercise_title, exerciseEntry);
+        if (trackExercises) {
+          const exerciseEntry = entry.exercises.get(set.exercise_title) || { sets: 0, primarySets: 0, secondarySets: 0 };
+          exerciseEntry.sets += secondaryIncrement;
+          exerciseEntry.secondarySets += secondaryIncrement;
+          entry.exercises.set(set.exercise_title, exerciseEntry);
+        }
       }
     }
   }
 
   return muscleVolume;
 };
+
+export const calculateMuscleVolume = async (
+  data: WorkoutSet[],
+  exerciseMuscleData: Map<string, ExerciseMuscleData>,
+  secondarySetMultiplier: number = 0.5,
+  options?: { trackExercises?: boolean }
+): Promise<Map<string, MuscleVolumeEntry>> =>
+  computeMuscleVolumeSync(data, exerciseMuscleData, secondarySetMultiplier, options);
 
 export const computeWeeklyMuscleVolume = async (
   data: WorkoutSet[],

@@ -9,14 +9,13 @@ import type { WeeklySetsWindow } from '../../../utils/muscle/analytics';
 import { useMuscleHeatmapData } from '../hooks/useMuscleHeatmapData';
 import { useMuscleTrendData } from '../hooks/useMuscleTrendData';
 import { useMuscleAnalysisHandlers } from '../hooks/useMuscleAnalysisHandlers';
-import { useLifetimeAchievement } from '../hooks/useLifetimeAchievement';
 import { MuscleAnalysisBodyMapPanel } from './MuscleAnalysisBodyMapPanel';
 import { MuscleAnalysisGraphPanel } from './MuscleAnalysisGraphPanel';
 import { MuscleAnalysisExerciseListPanel } from './MuscleAnalysisExerciseListPanel';
-import { LifetimeAchievementCard } from './LifetimeAchievementCard';
+import { MuscleLifetimeSection } from './MuscleLifetimeSection';
 import { TooltipData } from '../../ui/Tooltip';
 import { TabSkeleton } from '../../ui/TabSkeleton';
-import { prefetchHistoryData, schedulePrefetch } from '../../../utils/prefetch/prefetchStrategies';
+import { LazyRender } from '../../ui/LazyRender';
 import { calculateHypertrophyScoresWithExerciseTrends, HypertrophyScoreResult } from '../../../utils/muscle/hypertrophy/hypertrophyScore';
 import type { MuscleVolumeThresholds } from '../../../utils/muscle/hypertrophy/muscleParams';
 import { computationCache } from '../../../utils/storage/computationCache';
@@ -41,7 +40,7 @@ interface MuscleAnalysisProps {
   exerciseTrendMode?: ExerciseTrendMode;
 }
 
-export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
+const MuscleAnalysisImpl: React.FC<MuscleAnalysisProps> = ({
   data,
   lifetimeData,
   filterCacheKey,
@@ -88,25 +87,12 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     breakdownStart,
     effectiveNow,
     allTimeWindowStart,
-    lifetimeMuscleVolumes,
   } = useMuscleVolumeData({
     data,
-    lifetimeData,
     weeklySetsWindow,
     now,
     secondarySetMultiplier,
   });
-
-  // Prefetch History view data when idle on Muscle Analysis
-  useEffect(() => {
-    if (data.length === 0 || !effectiveNow) return;
-
-    const cancel = schedulePrefetch(() => {
-      prefetchHistoryData(filterCacheKey, data, effectiveNow);
-    });
-
-    return cancel;
-  }, [filterCacheKey, data, effectiveNow]);
 
   const {
     muscleVolumes,
@@ -244,12 +230,6 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
     hypertrophyScoreMap,
   });
 
-  const lifetimeAchievementData = useLifetimeAchievement({
-    lifetimeMuscleVolumes,
-    weeklyMuscleVolumes: muscleRatesMap,
-    selectedMuscle,
-  });
-
   if (isLoading) {
     return <TabSkeleton rows={6} className="py-2" />;
   }
@@ -331,23 +311,28 @@ export const MuscleAnalysis: React.FC<MuscleAnalysisProps> = ({
         </div>
 
         {/* Bottom row: Lifetime Growth Unlocked (columns 2-3) */}
-        {lifetimeAchievementData && (
-          <div className="h-[300px] lg:h-full lg:col-start-2 lg:col-span-2 lg:row-start-2 min-h-0 overflow-hidden">
-            <LifetimeAchievementCard
-              data={lifetimeAchievementData}
-              selectedMuscleId={selectedMuscle}
+        <div className="h-[300px] lg:h-full lg:col-start-2 lg:col-span-2 lg:row-start-2 min-h-0 overflow-hidden">
+          <LazyRender className="h-full w-full" rootMargin="100px 0px">
+            <MuscleLifetimeSection
+              lifetimeData={lifetimeData}
+              exerciseMuscleData={exerciseMuscleData}
+              secondarySetMultiplier={secondarySetMultiplier}
+              selectedMuscle={selectedMuscle}
               onMuscleClick={handleMuscleClick}
               workoutData={data}
-              assetsMap={assetsMap ?? undefined}
+              assetsMap={assetsMap}
               effectiveNow={effectiveNow}
               windowStart={windowStart}
               muscleRatesMap={muscleRatesMap}
               trainingLevel={trainingLevel}
               hypertrophyScores={hypertrophyScores}
             />
-          </div>
-        )}
+          </LazyRender>
+        </div>
       </div>
     </div>
   );
 };
+
+export const MuscleAnalysis = React.memo(MuscleAnalysisImpl);
+MuscleAnalysis.displayName = 'MuscleAnalysis';

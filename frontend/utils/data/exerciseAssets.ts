@@ -58,3 +58,6 @@ export const getExerciseAssets = async (): Promise<Map<string, ExerciseAsset>> =
 
   return loadPromise;
 };
+
+/** Synchronous access to the already-loaded catalog (null before first load). */
+export const getCachedExerciseAssets = (): Map<string, ExerciseAsset> | null => cache;

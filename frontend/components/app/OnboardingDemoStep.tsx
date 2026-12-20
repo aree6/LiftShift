@@ -46,6 +46,18 @@ export const OnboardingDemoStep: React.FC<OnboardingDemoStepProps> = ({
       savePreferencesConfirmed(true);
       localStorage.setItem('hevy_analytics_demo_mode', '1');
 
+      // Warm the dashboard chunk and catalog while the demo CSV downloads so
+      // the dashboard can render with assets ready on first mount.
+      void import('./preloadableViews')
+        .then((m) => m.Dashboard.preload())
+        .catch(() => {});
+      void import('../../utils/data/exerciseAssets')
+        .then((m) => m.getExerciseAssets())
+        .catch(() => {});
+      void import('../../utils/muscle/mapping')
+        .then((m) => m.loadExerciseMuscleData())
+        .catch(() => {});
+
       try {
         onSetCsvImportError(null);
         const response = await fetch(`${import.meta.env.BASE_URL}sample_demo.csv`);

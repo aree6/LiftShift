@@ -52,51 +52,91 @@ const removeBracketChars = (s: string): string => collapseSpaces(s.replace(/[()\
 
 const normalizeDashes = (s: string): string => s.replace(/[\u2010-\u2015]/g, '-');
 
-const normalizePunctuationToSpace = (s: string): string =>
-  collapseSpaces(
-    s
-      .replace(/&/g, ' and ')
-      .replace(/[^a-zA-Z0-9]+/g, ' ')
-  );
 
-const normalizeCompoundTokens = (s: string): string => {
-  const lower = s.toLowerCase();
-  return collapseSpaces(
-    lower
-      .replace(/\btricep\b/g, 'triceps')
-      .replace(/\bbicep\b/g, 'biceps')
-      .replace(/\bdumbbells\b/g, 'dumbbell')
-      .replace(/\bbarbells\b/g, 'barbell')
-      .replace(/\bkettlebells\b/g, 'kettlebell')
-      .replace(/\bplates\b/g, 'plate')
-      .replace(/pull\s*down/g, 'pulldown')
-      .replace(/push\s*down/g, 'pushdown')
-      .replace(/chin\s*up/g, 'chinup')
-      .replace(/\bchin\b/g, 'chinup')
-      .replace(/pull\s*up/g, 'pullup')
-  );
+
+const COMPOUND_WORD_MAP: Record<string, string> = {
+  tricep: 'triceps',
+  bicep: 'biceps',
+  dumbbells: 'dumbbell',
+  barbells: 'barbell',
+  kettlebells: 'kettlebell',
+  plates: 'plate',
+  chin: 'chinup',
+};
+const COMPOUND_RE = /pull\s*down|push\s*down|chin\s*up|pull\s*up|\b(tricep|bicep|dumbbells|barbells|kettlebells|plates|chin)\b/g;
+
+const normalizeCompoundTokens = (lower: string): string => {
+  return lower.replace(COMPOUND_RE, (match, word) => {
+    if (word) return COMPOUND_WORD_MAP[word as string] ?? match;
+    if (match === 'pull down' || match === 'pulldown') return 'pulldown';
+    if (match === 'push down' || match === 'pushdown') return 'pushdown';
+    if (match === 'chin up' || match === 'chinup') return 'chinup';
+    if (match === 'pull up' || match === 'pullup') return 'pullup';
+    return match;
+  });
 };
 
 export const normalizeExerciseNameBasic = (name: string): string => {
   return collapseSpaces(normalizeDashes(String(name ?? '')).trim());
 };
 
+const normalizedAliasKeyCache = new Map<string, string>();
 const normalizeAliasKey = (name: string): string => {
-  return collapseSpaces(normalizeCompoundTokens(normalizePunctuationToSpace(normalizeExerciseNameBasic(name))));
+  const raw = String(name ?? '');
+  const cached = normalizedAliasKeyCache.get(raw);
+  if (cached !== undefined) return cached;
+  const base = raw
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const normalized = normalizeCompoundTokens(base);
+  if (normalizedAliasKeyCache.size < 20000) normalizedAliasKeyCache.set(raw, normalized);
+  return normalized;
 };
 
-const toTokenSet = (name: string, mode: ExerciseNameResolverMode): Set<string> => {
+const isNumericToken = (token: string): boolean => {
+  if (!token) return false;
+  const first = token.charCodeAt(0);
+  if (first >= 48 && first <= 57) {
+    for (let i = 1; i < token.length; i++) {
+      const c = token.charCodeAt(i);
+      if (c < 48 || c > 57) return false;
+    }
+    return true;
+  }
+  if (first === 118 && token.length > 1) {
+    for (let i = 1; i < token.length; i++) {
+      const c = token.charCodeAt(i);
+      if (c < 48 || c > 57) return false;
+    }
+    return true;
+  }
+  return false;
+};
+
+const tokensFromNormalizedKey = (normalized: string, mode: ExerciseNameResolverMode): ReadonlySet<string> => {
   const stop = mode === 'relaxed' ? RELAXED_STOP_TOKENS : STOP_TOKENS;
-  const base = normalizeAliasKey(removeBracketChars(name));
-  const tokens = base
-    .split(' ')
-    .map(t => t.trim())
-    .filter(t => t.length > 0)
-    .filter(t => !/^\d+$/.test(t))
-    // Version suffixes from imported/custom exercises ("Tibialis Raise V1").
-    .filter(t => !/^v\d+$/.test(t))
-    .filter(t => !stop.has(t));
-  return new Set(tokens);
+  const tokens = new Set<string>();
+  for (const token of normalized.split(' ')) {
+    if (!token || isNumericToken(token) || stop.has(token)) continue;
+    tokens.add(token);
+  }
+  return tokens;
+};
+
+const tokenArrayFromNormalizedKey = (normalized: string, mode: ExerciseNameResolverMode): string[] => {
+  const stop = mode === 'relaxed' ? RELAXED_STOP_TOKENS : STOP_TOKENS;
+  const tokens: string[] = [];
+  for (const token of normalized.split(' ')) {
+    if (!token || isNumericToken(token) || stop.has(token)) continue;
+    if (!tokens.includes(token)) tokens.push(token);
+  }
+  return tokens;
+};
+
+const toTokenSet = (name: string, mode: ExerciseNameResolverMode): ReadonlySet<string> => {
+  return tokensFromNormalizedKey(normalizeAliasKey(removeBracketChars(name)), mode);
 };
 
 const toNameTokens = (name: string): string[] =>
@@ -111,8 +151,11 @@ const intersects = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => 
 interface ExerciseNameCandidate {
   name: string;
   index: number;
-  tokens: Set<string>;
-  movementTokens: Set<string>;
+  tokens: readonly string[];
+}
+
+interface CandidateDetails {
+  movementTokens: ReadonlySet<string>;
   anatomy: ExerciseAnatomyMatch;
   primaryGroups: ReadonlySet<string>;
   secondaryGroups: ReadonlySet<string>;
@@ -127,12 +170,21 @@ const jaccard = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => {
   return union > 0 ? inter / union : 0;
 };
 
-const overlapCoefficient = (a: ReadonlySet<string>, b: ReadonlySet<string>): number => {
-  if (a.size === 0 && b.size === 0) return 1;
-  if (a.size === 0 || b.size === 0) return 0;
+const jaccardCandidate = (a: ReadonlySet<string>, b: readonly string[]): number => {
+  if (a.size === 0 && b.length === 0) return 1;
+  if (a.size === 0 || b.length === 0) return 0;
   let inter = 0;
-  for (const t of a) if (b.has(t)) inter += 1;
-  const denom = Math.min(a.size, b.size);
+  for (const t of a) if (b.includes(t)) inter += 1;
+  const union = a.size + b.length - inter;
+  return union > 0 ? inter / union : 0;
+};
+
+const overlapCoefficientCandidate = (a: ReadonlySet<string>, b: readonly string[]): number => {
+  if (a.size === 0 && b.length === 0) return 1;
+  if (a.size === 0 || b.length === 0) return 0;
+  let inter = 0;
+  for (const t of a) if (b.includes(t)) inter += 1;
+  const denom = Math.min(a.size, b.length);
   return denom > 0 ? inter / denom : 0;
 };
 
@@ -144,52 +196,111 @@ export const createExerciseNameResolver = (
   const candidates = Array.from(candidateNames);
 
   const exactSet = new Set(candidates);
-  const lowerMap = new Map<string, string>();
-  for (const n of candidates) {
-    const lower = n.toLowerCase();
-    if (!lowerMap.has(lower)) lowerMap.set(lower, n);
-  }
+  let lowerMap: Map<string, string> | null = null;
+  const ensureLowerMap = (): Map<string, string> => {
+    if (!lowerMap) {
+      lowerMap = new Map<string, string>();
+      for (const n of candidates) {
+        const lower = n.toLowerCase();
+        if (!lowerMap.has(lower)) lowerMap.set(lower, n);
+      }
+    }
+    return lowerMap;
+  };
 
-  const normalizedKeyMap = new Map<string, string>();
-  for (const n of candidates) {
-    const key = normalizeAliasKey(n);
-    if (!normalizedKeyMap.has(key)) normalizedKeyMap.set(key, n);
-  }
+  let normalizedKeys: string[] | null = null;
+  let normalizedKeyMap: Map<string, string> | null = null;
+  const ensureNormalizedKeys = (): string[] => {
+    if (!normalizedKeys) {
+      normalizedKeys = candidates.map((n) => normalizeAliasKey(n));
+    }
+    return normalizedKeys;
+  };
+  const ensureNormalizedKeyMap = (): Map<string, string> => {
+    if (!normalizedKeyMap) {
+      const map = new Map<string, string>();
+      const keys = ensureNormalizedKeys();
+      for (let i = 0; i < candidates.length; i++) {
+        const key = keys[i];
+        if (!map.has(key)) map.set(key, candidates[i]);
+      }
+      normalizedKeyMap = map;
+    }
+    return normalizedKeyMap;
+  };
 
   const candidateMuscles = options?.candidateMuscles;
   const emptyTokens = new Set<string>();
   const emptyAnatomy: ExerciseAnatomyMatch = { groups: emptyTokens, tokens: emptyTokens };
 
-  const tokenIndex: ExerciseNameCandidate[] = candidates.map((name, index) => {
-    const tokens = toTokenSet(name, mode);
-    const anatomy = candidateMuscles ? matchExerciseAnatomyTokens(toNameTokens(name)) : emptyAnatomy;
-    const muscles = candidateMuscles?.get(name);
-    const groups = muscles ? getExerciseMuscleGroups(muscles.primary_muscle, muscles.secondary_muscle) : undefined;
+  let tokenIndex: ExerciseNameCandidate[] | null = null;
+  let tokenFrequency: Map<string, number> | null = null;
+  let tokenPostings: Map<string, number[]> | null = null;
+  let rareTokenLimit = 5;
+  const detailsCache = new WeakMap<ExerciseNameCandidate, CandidateDetails>();
 
-    return {
-      name,
-      index,
-      tokens,
-      anatomy,
+  const getCandidateDetails = (candidate: ExerciseNameCandidate): CandidateDetails => {
+    const cached = detailsCache.get(candidate);
+    if (cached) return cached;
+    const anatomy = candidateMuscles ? matchExerciseAnatomyTokens(toNameTokens(candidate.name)) : emptyAnatomy;
+    const muscles = candidateMuscles?.get(candidate.name);
+    const groups = muscles ? getExerciseMuscleGroups(muscles.primary_muscle, muscles.secondary_muscle) : undefined;
+    const details: CandidateDetails = {
       movementTokens: candidateMuscles
-        ? new Set([...tokens].filter((token) => !anatomy.tokens.has(token)))
-        : tokens,
+        ? new Set(candidate.tokens.filter((token) => !anatomy.tokens.has(token)))
+        : new Set(candidate.tokens),
+      anatomy,
       primaryGroups: groups?.primary ?? emptyTokens,
       secondaryGroups: groups?.secondary ?? emptyTokens,
     };
-  });
+    detailsCache.set(candidate, details);
+    return details;
+  };
 
-  const tokenFrequency = candidateMuscles ? new Map<string, number>() : null;
-  if (tokenFrequency) {
-    for (const candidate of tokenIndex) {
+  const ensureTokenIndex = (): ExerciseNameCandidate[] => {
+    if (tokenIndex) return tokenIndex;
+    const keys = ensureNormalizedKeys();
+    const index: ExerciseNameCandidate[] = new Array(candidates.length);
+    for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex++) {
+      index[candidateIndex] = {
+        name: candidates[candidateIndex],
+        index: candidateIndex,
+        tokens: tokenArrayFromNormalizedKey(keys[candidateIndex], mode),
+      };
+    }
+    tokenIndex = index;
+    tokenFrequency = candidateMuscles ? new Map<string, number>() : null;
+    tokenPostings = new Map<string, number[]>();
+    for (const candidate of index) {
       for (const token of candidate.tokens) {
-        tokenFrequency.set(token, (tokenFrequency.get(token) ?? 0) + 1);
+        if (tokenFrequency) {
+          tokenFrequency.set(token, (tokenFrequency.get(token) ?? 0) + 1);
+        }
+        const postings = tokenPostings.get(token);
+        if (postings) postings.push(candidate.index);
+        else tokenPostings.set(token, [candidate.index]);
       }
     }
-  }
-  // A token this common is a movement/equipment word. A rarer token is the
-  // specific part of the name and must survive the match.
-  const rareTokenLimit = Math.max(5, Math.ceil(candidates.length * 0.005));
+    rareTokenLimit = Math.max(5, Math.ceil(candidates.length * 0.005));
+    return index;
+  };
+
+  const getCandidateIndicesForTokens = (tokens: ReadonlySet<string>): number[] => {
+    ensureTokenIndex();
+    if (!tokenPostings || tokens.size === 0) return [];
+    const marks = new Uint8Array(candidates.length);
+    const indices: number[] = [];
+    for (const token of tokens) {
+      const postings = tokenPostings.get(token);
+      if (!postings) continue;
+      for (const index of postings) {
+        if (marks[index]) continue;
+        marks[index] = 1;
+        indices.push(index);
+      }
+    }
+    return indices;
+  };
 
   const getSpecificTokens = (tokens: ReadonlySet<string>): ReadonlySet<string> => {
     if (!tokenFrequency) return emptyTokens;
@@ -205,7 +316,7 @@ export const createExerciseNameResolver = (
     specificTokens: ReadonlySet<string>
   ): boolean => {
     for (const token of specificTokens) {
-      if (!candidate.tokens.has(token)) return false;
+      if (!candidate.tokens.includes(token)) return false;
     }
     return true;
   };
@@ -216,14 +327,16 @@ export const createExerciseNameResolver = (
   ): { candidate: ExerciseNameCandidate; score: number; secondBestScore: number } | null => {
     let best: { candidate: ExerciseNameCandidate; score: number; specificMatches: number } | null = null;
     let secondBestScore = 0;
+    const index = ensureTokenIndex();
 
-    for (const candidate of tokenIndex) {
-      const jaccardScore = jaccard(tokens, candidate.tokens);
-      const overlapScore = overlapCoefficient(tokens, candidate.tokens);
+    for (const candidateIndex of getCandidateIndicesForTokens(tokens)) {
+      const candidate = index[candidateIndex];
+      const jaccardScore = jaccardCandidate(tokens, candidate.tokens);
+      const overlapScore = overlapCoefficientCandidate(tokens, candidate.tokens);
 
       let specificMatches = 0;
       for (const token of specificTokens) {
-        if (candidate.tokens.has(token)) specificMatches += 1;
+        if (candidate.tokens.includes(token)) specificMatches += 1;
       }
 
       // The base metric favors subset matches. The small specific-token bonus
@@ -245,9 +358,9 @@ export const createExerciseNameResolver = (
         // alphabetically: that silently picked antagonists for anatomy names.
         const better =
           specificMatches > best.specificMatches ||
-          (specificMatches === best.specificMatches && candidate.tokens.size < best.candidate.tokens.size) ||
+          (specificMatches === best.specificMatches && candidate.tokens.length < best.candidate.tokens.length) ||
           (specificMatches === best.specificMatches &&
-            candidate.tokens.size === best.candidate.tokens.size &&
+            candidate.tokens.length === best.candidate.tokens.length &&
             candidate.index < best.candidate.index);
         if (better) best = { candidate, score, specificMatches };
       } else if (score > secondBestScore) {
@@ -266,6 +379,8 @@ export const createExerciseNameResolver = (
       candidate: ExerciseNameCandidate;
       score: number;
       primaryMatch: boolean;
+      primaryGroups: ReadonlySet<string>;
+      secondaryGroups: ReadonlySet<string>;
     }
 
     let best: AnatomyContender | null = null;
@@ -274,20 +389,29 @@ export const createExerciseNameResolver = (
     const compareQuality = (a: AnatomyContender, b: AnatomyContender): number => {
       if (a.score !== b.score) return a.score - b.score;
       if (a.primaryMatch !== b.primaryMatch) return a.primaryMatch ? 1 : -1;
-      return b.candidate.movementTokens.size - a.candidate.movementTokens.size;
+      return b.candidate.tokens.length - a.candidate.tokens.length;
     };
 
-    for (const candidate of tokenIndex) {
-      const primaryMatch = intersects(candidate.primaryGroups, anatomyGroups);
-      const secondaryMatch = intersects(candidate.secondaryGroups, anatomyGroups);
+    const index = ensureTokenIndex();
+    for (const candidateIndex of getCandidateIndicesForTokens(movementTokens)) {
+      const candidate = index[candidateIndex];
+      const details = getCandidateDetails(candidate);
+      const primaryMatch = intersects(details.primaryGroups, anatomyGroups);
+      const secondaryMatch = intersects(details.secondaryGroups, anatomyGroups);
       if (!primaryMatch && !secondaryMatch) continue;
 
       // Movement Jaccard, not overlap, so a candidate cannot win merely by
       // sharing one generic word while carrying many unrelated qualifiers.
-      const score = jaccard(movementTokens, candidate.movementTokens);
+      const score = jaccard(movementTokens, details.movementTokens);
       if (score < 0.5) continue;
 
-      const match: AnatomyContender = { candidate, score, primaryMatch };
+      const match: AnatomyContender = {
+        candidate,
+        score,
+        primaryMatch,
+        primaryGroups: details.primaryGroups,
+        secondaryGroups: details.secondaryGroups,
+      };
       if (!best) {
         best = match;
         contenders = [match];
@@ -310,7 +434,7 @@ export const createExerciseNameResolver = (
       // point at different groups, the anatomy term alone is not enough.
       const signatures = new Set<string>();
       for (const match of contenders) {
-        const matched = match.primaryMatch ? match.candidate.primaryGroups : match.candidate.secondaryGroups;
+        const matched = match.primaryMatch ? match.primaryGroups : match.secondaryGroups;
         signatures.add(
           Array.from(matched)
             .filter((group) => anatomyGroups.has(group))
@@ -342,7 +466,7 @@ export const createExerciseNameResolver = (
       return res;
     }
 
-    const directLower = lowerMap.get(raw.toLowerCase());
+    const directLower = ensureLowerMap().get(raw.toLowerCase());
     if (directLower) {
       const res = { name: directLower, method: 'case_insensitive' as const };
       cache.set(raw, res);
@@ -356,7 +480,7 @@ export const createExerciseNameResolver = (
     if (aliasOptions) {
       for (const alias of aliasOptions) {
         const aliasExact = exactSet.has(alias) ? alias : undefined;
-        const aliasLower = lowerMap.get(alias.toLowerCase());
+        const aliasLower = ensureLowerMap().get(alias.toLowerCase());
         const chosen = aliasExact ?? aliasLower;
         if (chosen) {
           const res = { name: chosen, method: 'alias' as const };
@@ -373,7 +497,7 @@ export const createExerciseNameResolver = (
       if (aliasOptionsNoParens) {
         for (const alias of aliasOptionsNoParens) {
           const aliasExact = exactSet.has(alias) ? alias : undefined;
-          const aliasLower = lowerMap.get(alias.toLowerCase());
+          const aliasLower = ensureLowerMap().get(alias.toLowerCase());
           const chosen = aliasExact ?? aliasLower;
           if (chosen) {
             const res = { name: chosen, method: 'alias' as const };
@@ -384,7 +508,7 @@ export const createExerciseNameResolver = (
       }
     }
 
-    const normalizedExact = normalizedKeyMap.get(aliasKey);
+    const normalizedExact = ensureNormalizedKeyMap().get(aliasKey);
     if (normalizedExact) {
       const res = { name: normalizedExact, method: 'normalized_exact' as const };
       cache.set(raw, res);
@@ -392,7 +516,7 @@ export const createExerciseNameResolver = (
     }
 
     const normalizedNoParensKey = normalizeAliasKey(stripParensContent(raw));
-    const normalizedNoParensExact = normalizedKeyMap.get(normalizedNoParensKey);
+    const normalizedNoParensExact = ensureNormalizedKeyMap().get(normalizedNoParensKey);
     if (normalizedNoParensExact) {
       const res = { name: normalizedNoParensExact, method: 'normalized_case_insensitive' as const };
       cache.set(raw, res);
@@ -401,6 +525,7 @@ export const createExerciseNameResolver = (
 
     const tokens = toTokenSet(raw, mode);
     if (tokens.size >= 1) {
+      ensureTokenIndex();
       const specificTokens = getSpecificTokens(tokens);
       const fuzzy = findFuzzyBest(tokens, specificTokens);
       const normalAccepted = fuzzy
@@ -420,7 +545,7 @@ export const createExerciseNameResolver = (
           // keeps setup names like "Chest Supported Row" working even though
           // "chest" is not the target muscle.
           const normalNamesTargetAnatomy =
-            !!fuzzy && intersects(fuzzy.candidate.anatomy.groups, anatomy.groups);
+            !!fuzzy && intersects(getCandidateDetails(fuzzy.candidate).anatomy.groups, anatomy.groups);
 
           if (!(normalAccepted && normalNamesTargetAnatomy)) {
             const anatomyBest = findAnatomyBest(movementTokens, anatomy.groups);

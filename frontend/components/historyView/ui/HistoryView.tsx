@@ -1,8 +1,8 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { WorkoutSet } from '../../../types';
 import { Calendar, Dumbbell } from 'lucide-react';
-import { getExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
-import { loadExerciseMuscleData, ExerciseMuscleData } from '../../../utils/muscle/mapping';
+import { getExerciseAssets, getCachedExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
+import { loadExerciseMuscleData, getCachedExerciseMuscleData, ExerciseMuscleData } from '../../../utils/muscle/mapping';
 import { isWarmupSet } from '../../../utils/analysis/masterAlgorithm';
 import { ViewHeader } from '../../layout/ViewHeader';
 import { WeightUnit } from '../../../utils/storage/localStorage';
@@ -15,8 +15,9 @@ import { useExerciseBestHistory, useExerciseVolumeHistory, useExerciseVolumePrHi
 import { useHistoryTooltip } from '../hooks/useHistoryTooltip';
 import { HistoryPaginationControls } from './HistoryPaginationControls';
 import { HistorySessionBlock } from './HistorySessionBlock';
+import { HistoryCardSkeleton } from './HistoryCardSkeleton';
+import { LazyRender } from '../../ui/LazyRender';
 import { ITEMS_PER_PAGE, isSameCalendarDay } from '../utils/historyViewConstants';
-import { prefetchFlexData, schedulePrefetch } from '../../../utils/prefetch/prefetchStrategies';
 import { useTrainingLevel } from '../../../hooks/app/useTrainingLevel';
 import { computationCache } from '../../../utils/storage/computationCache';
 
@@ -35,7 +36,7 @@ interface HistoryViewProps {
   secondarySetMultiplier?: number;
 }
 
-export const HistoryView: React.FC<HistoryViewProps> = ({
+const HistoryViewImpl: React.FC<HistoryViewProps> = ({
   data,
   filterCacheKey,
   filtersSlot,
@@ -52,49 +53,14 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   const isLightMode = mode === 'light';
   const [currentPage, setCurrentPage] = useState(1);
   const { tooltip, setTooltip, handleMouseEnter, handleTooltipToggle } = useHistoryTooltip();
-  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(null);
-  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(new Map());
+  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(() => getCachedExerciseAssets());
+  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(
+    () => getCachedExerciseMuscleData() ?? new Map(),
+  );
   const [collapsedSessions, setCollapsedSessions] = useState<Set<string>>(() => new Set());
 
   const effectiveNow = useMemo(() => now ?? getEffectiveNowFromWorkoutData(data, new Date(0)), [now, data]);
 
-  const exerciseVolumeHistory = useExerciseVolumeHistory(data, filterCacheKey);
-  const { exerciseBests, currentBests } = useExerciseBestHistory(data, filterCacheKey);
-  const { exerciseVolumePrBests } = useExerciseVolumePrHistory(data, filterCacheKey);
-  const exerciseHistoricalSets = useExerciseHistoricalSets(data, filterCacheKey);
-  const { trainingLevel } = useTrainingLevel(data, effectiveNow);
-
-  useEffect(() => setCurrentPage(1), [data]);
-
-  useEffect(() => {
-    setCollapsedSessions(new Set());
-  }, [data]);
-
-  useEffect(() => {
-    let mounted = true;
-    getExerciseAssets()
-      .then((m) => { if (mounted) setAssetsMap(m); })
-      .catch(() => setAssetsMap(new Map()));
-    loadExerciseMuscleData()
-      .then((m) => { if (mounted) setExerciseMuscleData(m); });
-    return () => { mounted = false; };
-  }, []);
-
-  // Prefetch Flex view data when idle on History view
-  useEffect(() => {
-    if (data.length === 0) return;
-
-    const cancel = schedulePrefetch(() => {
-      prefetchFlexData(filterCacheKey, data, effectiveNow);
-    });
-
-    return cancel;
-  }, [filterCacheKey, data, effectiveNow]);
-
-  // Shared with prefetchHistoryData (MuscleAnalysis idle prefetch): same
-  // versioned key + data hash, so a prefetched result is reused instead of
-  // rebuilt, and repeat visits with the same filter/data hit the cache.
-  // On a miss this computes exactly buildHistorySessions(data), as before.
   const sessions: Session[] = useMemo(
     () =>
       computationCache.getOrCompute(
@@ -106,12 +72,42 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     [data, filterCacheKey],
   );
   const totalPages = Math.ceil(sessions.length / ITEMS_PER_PAGE);
-  // Memoized so the array identity is stable between unrelated re-renders
-  // (e.g. tooltip hover) — HistorySessionBlock is memoized and compares it.
   const currentSessions = useMemo(
     () => sessions.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE),
     [sessions, currentPage],
   );
+  const { pageExerciseNames, pageExerciseNamesKey } = useMemo(() => {
+    const names = new Set<string>();
+    for (const session of currentSessions) {
+      for (const exercise of session.exercises) {
+        names.add(exercise.exerciseName);
+      }
+    }
+    const list = Array.from(names);
+    return { pageExerciseNames: list, pageExerciseNamesKey: list.join('\u0001') };
+  }, [currentSessions]);
+
+  const exerciseVolumeHistory = useExerciseVolumeHistory(data, filterCacheKey, pageExerciseNames, pageExerciseNamesKey);
+  const { exerciseBests, currentBests } = useExerciseBestHistory(data, filterCacheKey, pageExerciseNames, pageExerciseNamesKey);
+  const { exerciseVolumePrBests } = useExerciseVolumePrHistory(data, filterCacheKey, pageExerciseNames, pageExerciseNamesKey);
+  const exerciseHistoricalSets = useExerciseHistoricalSets(data, filterCacheKey, pageExerciseNames, pageExerciseNamesKey);
+  const { trainingLevel } = useTrainingLevel(data, effectiveNow);
+
+  useEffect(() => setCurrentPage(1), [data]);
+
+  useEffect(() => {
+    setCollapsedSessions(new Set());
+  }, [data]);
+
+  useEffect(() => {
+    let mounted = true;
+    getExerciseAssets()
+      .then((m) => { if (mounted) setAssetsMap((prev) => (prev === m ? prev : m)); })
+      .catch(() => { if (mounted) setAssetsMap(new Map()); });
+    loadExerciseMuscleData()
+      .then((m) => { if (mounted) setExerciseMuscleData((prev) => (prev === m ? prev : m)); });
+    return () => { mounted = false; };
+  }, []);
 
   const handleClearTooltip = useCallback(() => setTooltip(null), []);
 
@@ -243,34 +239,42 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       Blocks reconcile by session.key instead. */}
       <div className="space-y-2 sm:space-y-3">
         {currentSessions.map((session, index) => (
-          <HistorySessionBlock
+          <LazyRender
             key={session.key}
-            session={session}
-            index={index}
-            currentSessions={currentSessions}
-            sessions={sessions}
-            collapsedSessions={collapsedSessions}
-            setCollapsedSessions={setCollapsedSessions}
-            weightUnit={weightUnit}
-            bodyMapGender={bodyMapGender}
-            exerciseMuscleData={exerciseMuscleData}
-            assetsMap={assetsMap}
-            effectiveNow={effectiveNow}
-            isLightMode={isLightMode}
-            exerciseVolumeHistory={exerciseVolumeHistory}
-            exerciseBests={exerciseBests}
-            currentBests={currentBests}
-            exerciseVolumePrBests={exerciseVolumePrBests}
-            exerciseHistoricalSets={exerciseHistoricalSets}
-            trainingLevel={trainingLevel}
-            secondarySetMultiplier={secondarySetMultiplier}
-            onExerciseClick={onExerciseClick}
-            onTooltipToggle={handleTooltipToggle}
-            onMouseEnter={handleMouseEnter}
-            onClearTooltip={handleClearTooltip}
-            setTooltip={setTooltip}
-            onNavigateToSession={navigateToSession}
-          />
+            className="w-full"
+            placeholder={<HistoryCardSkeleton minHeight={280} />}
+            rootMargin="200px 0px"
+            eager={index === 0}
+          >
+            <HistorySessionBlock
+              session={session}
+              index={index}
+              eager={index === 0}
+              currentSessions={currentSessions}
+              sessions={sessions}
+              collapsedSessions={collapsedSessions}
+              setCollapsedSessions={setCollapsedSessions}
+              weightUnit={weightUnit}
+              bodyMapGender={bodyMapGender}
+              exerciseMuscleData={exerciseMuscleData}
+              assetsMap={assetsMap}
+              effectiveNow={effectiveNow}
+              isLightMode={isLightMode}
+              exerciseVolumeHistory={exerciseVolumeHistory}
+              exerciseBests={exerciseBests}
+              currentBests={currentBests}
+              exerciseVolumePrBests={exerciseVolumePrBests}
+              exerciseHistoricalSets={exerciseHistoricalSets}
+              trainingLevel={trainingLevel}
+              secondarySetMultiplier={secondarySetMultiplier}
+              onExerciseClick={onExerciseClick}
+              onTooltipToggle={handleTooltipToggle}
+              onMouseEnter={handleMouseEnter}
+              onClearTooltip={handleClearTooltip}
+              setTooltip={setTooltip}
+              onNavigateToSession={navigateToSession}
+            />
+          </LazyRender>
         ))}
       </div>
 
@@ -284,3 +288,6 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     </div>
   );
 };
+
+export const HistoryView = React.memo(HistoryViewImpl);
+HistoryView.displayName = 'HistoryView';

@@ -77,13 +77,20 @@ export const sortByTimestamp = <T extends { timestamp: number }>(arr: T[], ascen
 
 export const DATE_FORMAT_HEVY = 'd MMM yyyy, HH:mm';
 
+const sessionKeyCache = new WeakMap<object, string>();
+
 export const getSessionKey = (set: Pick<WorkoutSet, 'start_time' | 'title' | 'parsedDate'>): string => {
+  const cached = sessionKeyCache.get(set);
+  if (cached !== undefined) return cached;
   const start = String(set.start_time ?? '').trim();
   const title = String(set.title ?? '').trim();
   const ts = set.parsedDate?.getTime?.() ?? NaN;
   const dateKey = Number.isFinite(ts) ? String(ts) : '';
-  if (start && title) return `${start}_${title}`;
-  if (start) return start;
-  if (dateKey && title) return `${dateKey}_${title}`;
-  return dateKey || title;
+  let key: string;
+  if (start && title) key = `${start}_${title}`;
+  else if (start) key = start;
+  else if (dateKey && title) key = `${dateKey}_${title}`;
+  else key = dateKey || title;
+  sessionKeyCache.set(set, key);
+  return key;
 };

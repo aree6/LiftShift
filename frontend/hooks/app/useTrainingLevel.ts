@@ -35,20 +35,23 @@ interface UseTrainingLevelResult {
  * - intermediate: { mv: 6, mev: 12, mrv: 22, maxv: 28 }
  * - advanced: { mv: 8, mev: 15, mrv: 26, maxv: 32 }
  */
-export const useTrainingLevel = (
-  data: WorkoutSet[],
-  effectiveNow?: Date
-): UseTrainingLevelResult => {
-  return useMemo(() => {
-    if (!data || data.length === 0) {
-      return {
-        trainingLevel: 'beginner',
-        monthsTraining: 0,
-        totalSets: 0,
-        earliestDate: null,
-      };
-    }
+const trainingLevelCache = new WeakMap<WorkoutSet[], Map<number, UseTrainingLevelResult>>();
 
+const computeTrainingLevel = (data: WorkoutSet[], effectiveNow?: Date): UseTrainingLevelResult => {
+  let byNow = trainingLevelCache.get(data);
+  const nowTs = effectiveNow?.getTime() ?? 0;
+  const cached = byNow?.get(nowTs);
+  if (cached) return cached;
+
+  let result: UseTrainingLevelResult;
+  if (!data || data.length === 0) {
+    result = {
+      trainingLevel: 'beginner',
+      monthsTraining: 0,
+      totalSets: 0,
+      earliestDate: null,
+    };
+  } else {
     // Count total sets and find earliest date
     let totalSets = 0;
     let earliestDate: Date | null = null;
@@ -68,30 +71,44 @@ export const useTrainingLevel = (
     }
 
     if (!earliestDate) {
-      return {
+      result = {
         trainingLevel: 'beginner',
         monthsTraining: 0,
         totalSets: 0,
         earliestDate: null,
       };
+    } else {
+      const referenceNow = effectiveNow ?? new Date();
+      const monthsTraining = differenceInMonths(referenceNow, earliestDate);
+
+      // Use checkpoint index to determine training level
+      const unifiedScore = calculateUnifiedScore(totalSets, monthsTraining);
+      const checkpointIndex = findCurrentCheckpointIndexByScore(unifiedScore);
+      const currentCheckpoint = CHECKPOINTS[checkpointIndex];
+      const trainingLevel = currentCheckpoint.phase;
+
+      result = {
+        trainingLevel,
+        monthsTraining,
+        totalSets,
+        earliestDate,
+      };
     }
+  }
 
-    const referenceNow = effectiveNow ?? new Date();
-    const monthsTraining = differenceInMonths(referenceNow, earliestDate);
+  if (!byNow) {
+    byNow = new Map();
+    trainingLevelCache.set(data, byNow);
+  }
+  if (byNow.size < 8) byNow.set(nowTs, result);
+  return result;
+};
 
-    // Use checkpoint index to determine training level
-    const unifiedScore = calculateUnifiedScore(totalSets, monthsTraining);
-    const checkpointIndex = findCurrentCheckpointIndexByScore(unifiedScore);
-    const currentCheckpoint = CHECKPOINTS[checkpointIndex];
-    const trainingLevel = currentCheckpoint.phase;
-
-    return {
-      trainingLevel,
-      monthsTraining,
-      totalSets,
-      earliestDate,
-    };
-  }, [data, effectiveNow]);
+export const useTrainingLevel = (
+  data: WorkoutSet[],
+  effectiveNow?: Date
+): UseTrainingLevelResult => {
+  return useMemo(() => computeTrainingLevel(data, effectiveNow), [data, effectiveNow]);
 };
 
 export type { TrainingLevel };

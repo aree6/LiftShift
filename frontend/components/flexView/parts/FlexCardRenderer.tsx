@@ -15,7 +15,49 @@ import { VolumeComparisonCard } from '../ui/VolumeComparisonCard';
 import { YearlyHeatmapCard } from '../ui/YearlyHeatmapCard';
 import type { CardTheme } from '../ui/FlexCard';
 import type { FlexCardId } from '../utils/flexViewConstants';
-import type { FlexMuscleHeatmap, FlexStats, FlexTopPRExercise } from '../utils/flexViewTypes';
+import type { FlexStats, FlexTopPRExercise } from '../utils/flexViewTypes';
+import type { ExerciseMuscleData } from '../../../utils/muscle/mapping';
+import { useFlexMuscleHeatmap } from '../hooks/useFlexMuscleHeatmap';
+
+const MuscleFocusCardWithHeatmap: React.FC<{
+  data: WorkoutSet[];
+  effectiveNow: Date;
+  exerciseMuscleData: Map<string, ExerciseMuscleData>;
+  secondarySetMultiplier: number;
+  filterCacheKey: string;
+  assetsVersion: number;
+  muscleData: FlexStats['muscleData'];
+  theme: CardTheme;
+  gender: BodyMapGender;
+}> = ({
+  data,
+  effectiveNow,
+  exerciseMuscleData,
+  secondarySetMultiplier,
+  filterCacheKey,
+  assetsVersion,
+  muscleData,
+  theme,
+  gender,
+}) => {
+  const muscleHeatmap = useFlexMuscleHeatmap(
+    data,
+    effectiveNow,
+    exerciseMuscleData,
+    secondarySetMultiplier,
+    filterCacheKey,
+    assetsVersion,
+  );
+  return (
+    <MuscleFocusCard
+      muscleData={muscleData}
+      muscleHeatmap={muscleHeatmap}
+      theme={theme}
+      gender={gender}
+      effectiveNow={effectiveNow}
+    />
+  );
+};
 
 interface FlexCardRendererProps {
   cardId: FlexCardId;
@@ -29,7 +71,10 @@ interface FlexCardRendererProps {
   prInsights: PRInsights;
   topPRExercises: FlexTopPRExercise[];
   effectiveYear: number;
-  muscleHeatmap: FlexMuscleHeatmap;
+  exerciseMuscleData: Map<string, ExerciseMuscleData>;
+  filterCacheKey: string;
+  secondarySetMultiplier: number;
+  assetsVersion: number;
   bodyMapGender: BodyMapGender;
   effectiveNow: Date;
 }
@@ -46,7 +91,10 @@ export const FlexCardRenderer: React.FC<FlexCardRendererProps> = ({
   prInsights,
   topPRExercises,
   effectiveYear,
-  muscleHeatmap,
+  exerciseMuscleData,
+  filterCacheKey,
+  secondarySetMultiplier,
+  assetsVersion,
   bodyMapGender,
   effectiveNow,
 }) => {
@@ -104,12 +152,16 @@ export const FlexCardRenderer: React.FC<FlexCardRendererProps> = ({
       return <TopExercisesCard exercises={stats.topExercises} theme={cardTheme} />;
     case 'muscle-focus':
       return (
-        <MuscleFocusCard
+        <MuscleFocusCardWithHeatmap
+          data={data}
+          effectiveNow={effectiveNow}
+          exerciseMuscleData={exerciseMuscleData}
+          secondarySetMultiplier={secondarySetMultiplier}
+          filterCacheKey={filterCacheKey}
+          assetsVersion={assetsVersion}
           muscleData={stats.muscleData}
-          muscleHeatmap={muscleHeatmap}
           theme={cardTheme}
           gender={bodyMapGender}
-          effectiveNow={effectiveNow}
         />
       );
     default:

@@ -208,6 +208,13 @@ export default defineConfig(({ mode }) => {
       emptyOutDir: true,
       // Production optimizations
       minify: 'terser',
+      terserOptions: {
+        compress: {
+          passes: 3,
+          drop_debugger: true,
+          pure_funcs: ['console.log', 'console.debug', 'console.info'],
+        },
+      },
       target: 'esnext',
       sourcemap: false,
       rolldownOptions: {
