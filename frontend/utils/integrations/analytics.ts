@@ -85,6 +85,23 @@ const shouldEnableAnalytics = (): boolean => {
   return disabled !== '1' && disabled.toLowerCase() !== 'true';
 };
 
+// Session replay (rrweb) mirrors and serializes every DOM mutation; on phones
+// that makes mount-heavy tab switches visibly janky. Keep event analytics on
+// mobile, but skip the recorder there so navigation stays responsive. Desktop
+// (fine pointer, wide viewport) keeps replay enabled.
+const shouldEnableSessionRecording = (): boolean => {
+  if (typeof window === 'undefined') return true;
+  try {
+    if (window.innerWidth < 768) return false;
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+      return false;
+    }
+  } catch {
+    // fall through to default
+  }
+  return true;
+};
+
 const getGaMeasurementId = (): string | null => {
   const id = import.meta.env.VITE_GA_MEASUREMENT_ID ?? import.meta.env.VITE_PUBLIC_GA_MEASUREMENT_ID;
   return typeof id === 'string' && id.trim() ? id.trim() : null;
@@ -132,10 +149,14 @@ const ensurePosthogInitialized = (): void => {
   const posthogCfg = getPosthogConfig();
   if (!posthogCfg) return;
 
-  posthogInitPromise = Promise.all([
-    import('posthog-js'),
-    import('posthog-js/dist/posthog-recorder')
-  ])
+  const enableSessionRecording = shouldEnableSessionRecording();
+  posthogInitPromise = (enableSessionRecording
+    ? Promise.all([
+        import('posthog-js'),
+        import('posthog-js/dist/posthog-recorder')
+      ])
+    : import('posthog-js').then((m: any) => [m])
+  )
     .then(([m]: any[]) => {
       posthogClient = m?.default ?? m;
       if (!posthogClient?.init) return;
@@ -157,13 +178,18 @@ const ensurePosthogInitialized = (): void => {
         },
         capture_pageview: false,
         capture_pageleave: true,
-        // rrweb (session replay) traverses iframe content while mirroring
-        // mutations. On Firefox, walking a cross-origin iframe (the Buy Me a
-        // Coffee widget) throws SecurityError / "Permission denied to access
-        // property nodeType". Never record iframe contents.
-        session_recording: {
-          blockSelector: 'iframe',
-        },
+        disable_session_recording: !enableSessionRecording,
+        ...(enableSessionRecording
+          ? {
+              // rrweb (session replay) traverses iframe content while mirroring
+              // mutations. On Firefox, walking a cross-origin iframe (the Buy Me a
+              // Coffee widget) throws SecurityError / "Permission denied to access
+              // property nodeType". Never record iframe contents.
+              session_recording: {
+                blockSelector: 'iframe',
+              },
+            }
+          : {}),
       });
 
       try {

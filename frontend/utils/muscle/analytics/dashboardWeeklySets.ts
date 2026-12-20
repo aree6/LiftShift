@@ -72,6 +72,7 @@ export const computeWeeklySetsDashboardData = (
   }
 
   const lookup = createExerciseAssetLookup(assetsMap);
+  const assetByExerciseName = new Map<string, ExerciseAsset | null>();
 
   const totals = new Map<string, number>();
   const muscleTotals = new Map<string, { primary: number; secondary: number }>();
@@ -82,7 +83,11 @@ export const computeWeeklySetsDashboardData = (
     if (d < windowStart || d > now) continue;
 
     const name = s.exercise_title || '';
-    const asset = lookup.getAsset(name);
+    let asset = assetByExerciseName.get(name);
+    if (asset === undefined && !assetByExerciseName.has(name)) {
+      asset = lookup.getAsset(name) ?? null;
+      assetByExerciseName.set(name, asset);
+    }
     if (!asset) continue;
 
     // Full Body expands inside `getMuscleContributionsFromAsset` for both

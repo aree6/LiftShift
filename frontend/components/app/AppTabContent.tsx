@@ -23,7 +23,6 @@ interface AppTabContentProps {
   mainRef: React.RefObject<HTMLElement | null>;
 
   activeTab: Tab;
-  isTabPending?: boolean;
   hasActiveCalendarFilter: boolean;
 
   dailySummaries: DailySummary[];
@@ -59,10 +58,9 @@ interface AppTabContentProps {
   now: Date;
 }
 
-export const AppTabContent: React.FC<AppTabContentProps> = ({
+export const AppTabContent: React.FC<AppTabContentProps> = React.memo(({
   mainRef,
   activeTab,
-  isTabPending = false,
   hasActiveCalendarFilter,
   dailySummaries,
   exerciseStats,
@@ -90,8 +88,7 @@ export const AppTabContent: React.FC<AppTabContentProps> = ({
   return (
     <main
       ref={mainRef}
-      aria-busy={isTabPending}
-      className={`flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain bg-black/20 px-2 py-0 sm:px-3 sm:py-0 md:px-1 md:py-0 lg:px-2 lg:py-0 transition-opacity duration-150 ${isTabPending ? 'opacity-70' : ''}`}
+      className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain bg-black/20 px-2 py-0 sm:px-3 sm:py-0 md:px-1 md:py-0 lg:px-2 lg:py-0"
     >
       {activeTab === Tab.DASHBOARD && (
         <Suspense fallback={<DashboardSkeleton />}>
@@ -197,4 +194,5 @@ export const AppTabContent: React.FC<AppTabContentProps> = ({
       </div>
     </main>
   );
-};
+});
+AppTabContent.displayName = 'AppTabContent';

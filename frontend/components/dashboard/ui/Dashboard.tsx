@@ -4,7 +4,7 @@ import type { BodyMapGender } from '../../bodyMap/BodyMap';
 import { getExerciseTrendMode, getSmartFilterMode, TimeFilterMode, WeightUnit, type ExerciseTrendMode } from '../../../utils/storage/localStorage';
 import { CHART_TOOLTIP_STYLE, CHART_COLORS, ANIMATION_KEYFRAMES } from '../../../utils/ui/uiConstants';
 import { getEffectiveNowFromWorkoutData, getSessionKey } from '../../../utils/date/dateUtils';
-import { getExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
+import { getExerciseAssets, getCachedExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
 import { calculateDashboardInsights } from '../../../utils/analysis/insights';
 import { buildDashboardSummary } from '../../../utils/analysis/dashboardSummary/dashboardSummary';
 import { computationCache } from '../../../utils/storage/computationCache';
@@ -157,7 +157,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Always use 'muscles' grouping for weekly sets (group view toggle removed from UI)
   const compositionGrouping = 'muscles' as const;
 
-  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(null);
+  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(() => getCachedExerciseAssets());
 
   const assetsLowerMap = useMemo(() => {
     if (!assetsMap) return null;

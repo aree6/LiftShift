@@ -14,6 +14,8 @@ export interface ExerciseAsset {
 let cache: Map<string, ExerciseAsset> | null = null;
 let loadPromise: Promise<Map<string, ExerciseAsset>> | null = null;
 
+export const getCachedExerciseAssets = (): Map<string, ExerciseAsset> | null => cache;
+
 const loadAssets = async (): Promise<Map<string, ExerciseAsset>> => {
   const catalog = await loadExerciseCatalog();
   const map = new Map<string, ExerciseAsset>();

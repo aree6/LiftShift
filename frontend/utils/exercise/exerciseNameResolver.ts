@@ -85,9 +85,22 @@ const normalizeAliasKey = (name: string): string => {
   return collapseSpaces(normalizeCompoundTokens(normalizePunctuationToSpace(normalizeExerciseNameBasic(name))));
 };
 
-const toTokenSet = (name: string, mode: ExerciseNameResolverMode): Set<string> => {
-  const stop = mode === 'relaxed' ? RELAXED_STOP_TOKENS : STOP_TOKENS;
+const normalizedBaseCache = new Map<string, string>();
+const tokenSetCache = new Map<string, Set<string>>();
+
+const getNormalizedAliasBase = (name: string): string => {
+  const cached = normalizedBaseCache.get(name);
+  if (cached !== undefined) return cached;
   const base = normalizeAliasKey(removeBracketChars(name));
+  if (normalizedBaseCache.size < 20000) normalizedBaseCache.set(name, base);
+  return base;
+};
+
+const tokensFromNormalizedBase = (base: string, mode: ExerciseNameResolverMode): Set<string> => {
+  const cacheKey = `${mode}|${base}`;
+  const cached = tokenSetCache.get(cacheKey);
+  if (cached) return cached;
+  const stop = mode === 'relaxed' ? RELAXED_STOP_TOKENS : STOP_TOKENS;
   const tokens = base
     .split(' ')
     .map(t => t.trim())
@@ -96,11 +109,16 @@ const toTokenSet = (name: string, mode: ExerciseNameResolverMode): Set<string> =
     // Version suffixes from imported/custom exercises ("Tibialis Raise V1").
     .filter(t => !/^v\d+$/.test(t))
     .filter(t => !stop.has(t));
-  return new Set(tokens);
+  const tokenSet = new Set(tokens);
+  if (tokenSetCache.size < 20000) tokenSetCache.set(cacheKey, tokenSet);
+  return tokenSet;
 };
 
+const toTokenSet = (name: string, mode: ExerciseNameResolverMode): Set<string> =>
+  tokensFromNormalizedBase(getNormalizedAliasBase(name), mode);
+
 const toNameTokens = (name: string): string[] =>
-  normalizeAliasKey(removeBracketChars(name)).split(' ').filter((token) => token.length > 0);
+  getNormalizedAliasBase(name).split(' ').filter((token) => token.length > 0);
 
 const intersects = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
   if (a.size === 0 || b.size === 0) return false;
@@ -151,18 +169,19 @@ export const createExerciseNameResolver = (
   }
 
   const normalizedKeyMap = new Map<string, string>();
-  for (const n of candidates) {
-    const key = normalizeAliasKey(n);
-    if (!normalizedKeyMap.has(key)) normalizedKeyMap.set(key, n);
-  }
-
   const candidateMuscles = options?.candidateMuscles;
   const emptyTokens = new Set<string>();
   const emptyAnatomy: ExerciseAnatomyMatch = { groups: emptyTokens, tokens: emptyTokens };
 
   const tokenIndex: ExerciseNameCandidate[] = candidates.map((name, index) => {
-    const tokens = toTokenSet(name, mode);
-    const anatomy = candidateMuscles ? matchExerciseAnatomyTokens(toNameTokens(name)) : emptyAnatomy;
+    // Normalize once per candidate and reuse for the normalized lookup map,
+    // token set and anatomy matching (previously normalized up to 3x each).
+    const normalizedBase = getNormalizedAliasBase(name);
+    if (!normalizedKeyMap.has(normalizedBase)) normalizedKeyMap.set(normalizedBase, name);
+    const tokens = tokensFromNormalizedBase(normalizedBase, mode);
+    const anatomy = candidateMuscles
+      ? matchExerciseAnatomyTokens(normalizedBase.split(' ').filter((token) => token.length > 0))
+      : emptyAnatomy;
     const muscles = candidateMuscles?.get(name);
     const groups = muscles ? getExerciseMuscleGroups(muscles.primary_muscle, muscles.secondary_muscle) : undefined;
 
@@ -455,4 +474,19 @@ export const createExerciseNameResolver = (
   };
 
   return { resolve };
+};
+
+// Shared strict resolver cache for asset-map based lookups (rolling volume,
+// muscle analytics helpers, strength balance all resolve the same catalog).
+const sharedResolverCache = new WeakMap<object, ExerciseNameResolver>();
+
+export const getSharedExerciseNameResolver = (
+  cacheKey: object,
+  getNames: () => string[]
+): ExerciseNameResolver => {
+  const cached = sharedResolverCache.get(cacheKey);
+  if (cached) return cached;
+  const resolver = createExerciseNameResolver(getNames());
+  sharedResolverCache.set(cacheKey, resolver);
+  return resolver;
 };

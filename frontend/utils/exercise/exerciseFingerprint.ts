@@ -291,9 +291,16 @@ export const findBestMatch = (
  */
 export const createFingerprintMatcher = (exerciseNames: string[]) => {
   const index = buildFingerprintIndex(exerciseNames);
+  const matchCache = new Map<string, MatchResult>();
   
   return {
-    match: (userInput: string) => findBestMatch(userInput, index),
+    match: (userInput: string) => {
+      const cached = matchCache.get(userInput);
+      if (cached) return cached;
+      const result = findBestMatch(userInput, index);
+      if (matchCache.size < 2000) matchCache.set(userInput, result);
+      return result;
+    },
     index,
   };
 };

@@ -15,6 +15,14 @@ export interface ExerciseMuscleData {
 
 let exerciseMuscleCache: Map<string, ExerciseMuscleData> | null = null;
 
+export const getCachedExerciseMuscleData = (): Map<string, ExerciseMuscleData> | null => exerciseMuscleCache;
+
+/** Builds the fuzzy name resolver ahead of time so the first Muscle/History tab open doesn't pay for it on click. */
+export const prewarmExerciseMuscleResolver = (): void => {
+  if (!exerciseMuscleCache || exerciseMuscleCache.size === 0) return;
+  getExerciseResolver(exerciseMuscleCache);
+};
+
 export const loadExerciseMuscleData = async (): Promise<Map<string, ExerciseMuscleData>> => {
   if (exerciseMuscleCache) return exerciseMuscleCache;
 
@@ -46,14 +54,15 @@ export const loadExerciseMuscleData = async (): Promise<Map<string, ExerciseMusc
   }
 };
 
-// Cached resolver for fuzzy exercise name matching
-let exerciseResolverCache: ExerciseNameResolver | null = null;
-let exerciseResolverRef: Map<string, ExerciseMuscleData> | null = null;
+// Cached resolver for fuzzy exercise name matching. Keyed per muscle-data map
+// (WeakMap) so cheap empty/placeholder maps seen while a view first mounts can
+// never evict the expensive full-catalog resolver.
+const exerciseResolverCache = new WeakMap<Map<string, ExerciseMuscleData>, ExerciseNameResolver>();
 
 const getExerciseResolver = (muscleData: Map<string, ExerciseMuscleData>): ExerciseNameResolver => {
-  if (exerciseResolverRef === muscleData && exerciseResolverCache) {
-    return exerciseResolverCache;
-  }
+  const cached = exerciseResolverCache.get(muscleData);
+  if (cached) return cached;
+
   // Create resolver from the canonical names (values, not keys which are lowercased)
   const canonicalNames = Array.from(new Set(Array.from(muscleData.values()).map((d) => d.name)));
   const candidateMuscles = new Map<string, ExerciseNameMuscleInfo>();
@@ -64,9 +73,9 @@ const getExerciseResolver = (muscleData: Map<string, ExerciseMuscleData>): Exerc
     });
   }
 
-  exerciseResolverCache = createExerciseNameResolver(canonicalNames, { candidateMuscles });
-  exerciseResolverRef = muscleData;
-  return exerciseResolverCache;
+  const resolver = createExerciseNameResolver(canonicalNames, { candidateMuscles });
+  exerciseResolverCache.set(muscleData, resolver);
+  return resolver;
 };
 
 /**
@@ -77,7 +86,7 @@ export const lookupExerciseMuscleData = (
   exerciseTitle: string,
   muscleData: Map<string, ExerciseMuscleData>
 ): ExerciseMuscleData | undefined => {
-  if (!exerciseTitle) return undefined;
+  if (!exerciseTitle || muscleData.size === 0) return undefined;
 
   const normalizedTitle = stripExerciseSourceLabel(exerciseTitle);
 

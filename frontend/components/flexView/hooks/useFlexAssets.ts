@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { getExerciseAssets, type ExerciseAsset } from '../../../utils/data/exerciseAssets';
+import { getExerciseAssets, getCachedExerciseAssets, type ExerciseAsset } from '../../../utils/data/exerciseAssets';
 import { createExerciseAssetLookup } from '../../../utils/exercise/exerciseAssetLookup';
 import {
   loadExerciseMuscleData,
+  getCachedExerciseMuscleData,
   type ExerciseMuscleData,
 } from '../../../utils/muscle/mapping';
 
 export const useFlexAssets = () => {
-  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset>>(() => new Map());
-  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(new Map());
+  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset>>(() => getCachedExerciseAssets() ?? new Map());
+  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(
+    () => getCachedExerciseMuscleData() ?? new Map(),
+  );
 
   useEffect(() => {
     let cancelled = false;

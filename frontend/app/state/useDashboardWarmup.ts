@@ -7,6 +7,7 @@ import { computeWeeklySetsDashboardData } from '../../utils/muscle/analytics';
 import { getExerciseAssets } from '../../utils/data/exerciseAssets';
 import { computationCache } from '../../utils/storage/computationCache';
 import { cacheKeys, dashboardCacheKeys } from '../../utils/storage/cacheKeys';
+import { loadExerciseMuscleData, prewarmExerciseMuscleResolver } from '../../utils/muscle/mapping/exerciseMuscleData';
 
 const TTL = 10 * 60 * 1000;
 /** Hard ceiling so a stuck warmup can never run forever. */
@@ -145,7 +146,14 @@ export function useDashboardWarmup({
           import('../../components/dashboard/ui/Dashboard'),
           import('../../components/dashboard/manifest/TrainingManifestCard'),
           import('../../components/dashboard/receipt/LifetimeLedgerPanel'),
-        ]).catch(() => {});
+          loadExerciseMuscleData(),
+        ])
+          .then(() => {
+            // Warm the fuzzy exercise-name resolver used by Muscle/History so
+            // the first tab open doesn't stall the click rebuilding it.
+            prewarmExerciseMuscleResolver();
+          })
+          .catch(() => {});
       });
     };
 

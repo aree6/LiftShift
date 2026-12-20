@@ -5,14 +5,12 @@ import { formatDayContraction } from '../../date/dateUtils';
 import { toLocalDateKey } from '../../date/dateKeys';
 import { getMuscleContributionsFromAsset } from './muscleContributions';
 import { isWarmupSet, getWeeklyVolumeSetWeight } from '../../analysis/classification';
-import { createExerciseNameResolver, type ExerciseNameResolver } from '../../exercise/exerciseNameResolver';
+import { getSharedExerciseNameResolver, type ExerciseNameResolver } from '../../exercise/exerciseNameResolver';
 import { stripExerciseSourceLabel } from '../../exercise/exerciseSourceLabel';
 import type { MuscleTimeSeriesEntry, MuscleTimeSeriesResult } from './muscleAnalytics';
 
 let assetLowerCache: Map<string, ExerciseAsset> | null = null;
 let assetCacheRef: Map<string, ExerciseAsset> | null = null;
-let assetResolverCache: ExerciseNameResolver | null = null;
-let assetResolverRef: Map<string, ExerciseAsset> | null = null;
 
 export function getLowerMap(assetsMap: Map<string, ExerciseAsset>): Map<string, ExerciseAsset> {
   if (assetCacheRef === assetsMap && assetLowerCache) return assetLowerCache;
@@ -24,12 +22,7 @@ export function getLowerMap(assetsMap: Map<string, ExerciseAsset>): Map<string, 
 }
 
 function getResolver(assetsMap: Map<string, ExerciseAsset>): ExerciseNameResolver {
-  if (assetResolverRef === assetsMap && assetResolverCache) return assetResolverCache;
-
-  const names = Array.from(assetsMap.keys());
-  assetResolverCache = createExerciseNameResolver(names);
-  assetResolverRef = assetsMap;
-  return assetResolverCache;
+  return getSharedExerciseNameResolver(assetsMap, () => Array.from(assetsMap.keys()));
 }
 
 export function lookupAsset(
@@ -37,7 +30,7 @@ export function lookupAsset(
   assetsMap: Map<string, ExerciseAsset>,
   lowerMap: Map<string, ExerciseAsset>
 ): ExerciseAsset | undefined {
-  if (!name) return undefined;
+  if (!name || assetsMap.size === 0) return undefined;
   const normalizedName = stripExerciseSourceLabel(name);
 
   // Fast path: exact match

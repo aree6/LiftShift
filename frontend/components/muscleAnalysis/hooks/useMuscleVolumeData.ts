@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback } from 'react';
 import { WorkoutSet } from '../../../types';
 import {
   loadExerciseMuscleData,
+  getCachedExerciseMuscleData,
   calculateMuscleVolume,
   SVG_MUSCLE_NAMES,
   ExerciseMuscleData,
@@ -10,7 +11,7 @@ import {
   toMuscleVolumeMap,
 } from '../../../utils/muscle/mapping';
 import { toMuscleVolumeMapSum } from '../../../utils/muscle/volume/muscleVolumeUtils';
-import { getExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
+import { getExerciseAssets, getCachedExerciseAssets, ExerciseAsset } from '../../../utils/data/exerciseAssets';
 import { getEffectiveNowFromWorkoutData } from '../../../utils/date/dateUtils';
 import { subDays } from 'date-fns';
 import { WeeklySetsWindow } from '../../../utils/muscle/analytics';
@@ -36,6 +37,10 @@ export interface UseMuscleVolumeDataReturn {
   getChipTextColor: (sets: number, maxSets: number) => string;
 }
 
+// Cache lifetime muscle volume totals across tab unmount/remounts. The
+// lifetimeData array identity is stable between data loads.
+const lifetimeVolumeCache = new WeakMap<WorkoutSet[], Map<number, Map<string, number>>>();
+
 export function useMuscleVolumeData({
   data,
   lifetimeData,
@@ -43,10 +48,15 @@ export function useMuscleVolumeData({
   now,
   secondarySetMultiplier = 0.5,
 }: UseMuscleVolumeDataProps): UseMuscleVolumeDataReturn {
-  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(new Map());
-  const [lifetimeMuscleVolumes, setLifetimeMuscleVolumes] = useState<Map<string, number>>(new Map());
-  const [isLoading, setIsLoading] = useState(true);
-  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(null);
+  const [exerciseMuscleData, setExerciseMuscleData] = useState<Map<string, ExerciseMuscleData>>(
+    () => getCachedExerciseMuscleData() ?? new Map(),
+  );
+  const [lifetimeMuscleVolumes, setLifetimeMuscleVolumes] = useState<Map<string, number>>(() => {
+    const cached = lifetimeVolumeCache.get(lifetimeData)?.get(secondarySetMultiplier);
+    return cached ?? new Map();
+  });
+  const [isLoading, setIsLoading] = useState(() => !getCachedExerciseMuscleData() || !getCachedExerciseAssets());
+  const [assetsMap, setAssetsMap] = useState<Map<string, ExerciseAsset> | null>(() => getCachedExerciseAssets());
 
   const effectiveNow = useMemo(() => now ?? getEffectiveNowFromWorkoutData(data), [now, data]);
 
@@ -96,13 +106,16 @@ export function useMuscleVolumeData({
 
   // Load exercise muscle data and assets on mount
   useEffect(() => {
+    let cancelled = false;
     loadExerciseMuscleData().then(loadedData => {
+      if (cancelled) return;
       setExerciseMuscleData(loadedData);
       setIsLoading(false);
     });
     getExerciseAssets()
-      .then(m => setAssetsMap(m))
-      .catch(() => setAssetsMap(new Map()));
+      .then(m => { if (!cancelled) setAssetsMap(m); })
+      .catch(() => { if (!cancelled) setAssetsMap(new Map()); });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -111,13 +124,29 @@ export function useMuscleVolumeData({
       return;
     }
 
+    const cached = lifetimeVolumeCache.get(lifetimeData)?.get(secondarySetMultiplier);
+    if (cached) {
+      setLifetimeMuscleVolumes(cached);
+      return;
+    }
+
+    let cancelled = false;
     calculateMuscleVolume(lifetimeData, exerciseMuscleData, secondarySetMultiplier).then((allTimeVolume) => {
+      if (cancelled) return;
       const detailedSets = new Map<string, number>();
       allTimeVolume.forEach((entry, svgId) => {
         detailedSets.set(svgId, entry.sets);
       });
-      setLifetimeMuscleVolumes(toMuscleVolumeMapSum(detailedSets));
+      const result = toMuscleVolumeMapSum(detailedSets);
+      let byMultiplier = lifetimeVolumeCache.get(lifetimeData);
+      if (!byMultiplier) {
+        byMultiplier = new Map();
+        lifetimeVolumeCache.set(lifetimeData, byMultiplier);
+      }
+      byMultiplier.set(secondarySetMultiplier, result);
+      setLifetimeMuscleVolumes(result);
     });
+    return () => { cancelled = true; };
   }, [lifetimeData, exerciseMuscleData, secondarySetMultiplier]);
 
   return {

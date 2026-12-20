@@ -144,15 +144,32 @@ for (const [family, groups] of familyGroups) {
 interface AnatomyPhrase {
   tokens: readonly string[];
   groups: ReadonlySet<string>;
+  order: number;
 }
 
 const ANATOMY_PHRASES: readonly AnatomyPhrase[] = Array.from(phraseGroups, ([phrase, groups]) => ({
   tokens: phrase.split(' '),
   groups,
+  order: 0,
 })).sort((a, b) => {
   if (a.tokens.length !== b.tokens.length) return b.tokens.length - a.tokens.length;
   return b.tokens.join(' ').length - a.tokens.join(' ').length;
-});
+}).map((phrase, order) => ({ ...phrase, order }));
+
+// Index phrases by their first token. Most exercise names contain zero or one
+// anatomy token, so only a tiny bucket needs to be checked instead of scanning
+// every phrase for every catalog candidate (resolver construction does this
+// for ~7k names).
+const PHRASES_BY_FIRST_TOKEN = new Map<string, AnatomyPhrase[]>();
+for (const phrase of ANATOMY_PHRASES) {
+  const first = phrase.tokens[0];
+  if (!first) continue;
+  const bucket = PHRASES_BY_FIRST_TOKEN.get(first);
+  if (bucket) bucket.push(phrase);
+  else PHRASES_BY_FIRST_TOKEN.set(first, [phrase]);
+}
+
+const anatomyMatchCache = new Map<string, ExerciseAnatomyMatch>();
 
 /**
  * Finds the longest anatomy phrases in a normalized token list. Matching a
@@ -160,40 +177,64 @@ const ANATOMY_PHRASES: readonly AnatomyPhrase[] = Array.from(phraseGroups, ([phr
  * before the shorter "biceps" term can claim it.
  */
 export const matchExerciseAnatomyTokens = (tokens: readonly string[]): ExerciseAnatomyMatch => {
+  const cacheKey = tokens.join(' ');
+  const cached = anatomyMatchCache.get(cacheKey);
+  if (cached) return cached;
+
   const groups = new Set<string>();
   const matchedTokens = new Set<string>();
   const consumed = new Set<number>();
 
-  for (const phrase of ANATOMY_PHRASES) {
-    const size = phrase.tokens.length;
-    if (size === 0 || size > tokens.length) continue;
+  if (tokens.length > 0) {
+    const candidates = new Set<AnatomyPhrase>();
+    for (const token of tokens) {
+      const bucket = PHRASES_BY_FIRST_TOKEN.get(token);
+      if (bucket) {
+        for (const phrase of bucket) candidates.add(phrase);
+      }
+    }
 
-    for (let start = 0; start + size <= tokens.length; start += 1) {
-      let matches = true;
-      for (let offset = 0; offset < size; offset += 1) {
-        const index = start + offset;
-        if (consumed.has(index) || tokens[index] !== phrase.tokens[offset]) {
-          matches = false;
-          break;
+    if (candidates.size > 0) {
+      const orderedCandidates = Array.from(candidates).sort((a, b) => a.order - b.order);
+      for (const phrase of orderedCandidates) {
+        const size = phrase.tokens.length;
+        if (size === 0 || size > tokens.length) continue;
+
+        for (let start = 0; start + size <= tokens.length; start += 1) {
+          if (tokens[start] !== phrase.tokens[0] || consumed.has(start)) continue;
+          let matches = true;
+          for (let offset = 1; offset < size; offset += 1) {
+            const index = start + offset;
+            if (consumed.has(index) || tokens[index] !== phrase.tokens[offset]) {
+              matches = false;
+              break;
+            }
+          }
+          if (!matches) continue;
+
+          for (let offset = 0; offset < size; offset += 1) {
+            const index = start + offset;
+            consumed.add(index);
+            matchedTokens.add(tokens[index]);
+          }
+          for (const group of phrase.groups) groups.add(group);
+          start += size - 1;
         }
       }
-      if (!matches) continue;
-
-      for (let offset = 0; offset < size; offset += 1) {
-        const index = start + offset;
-        consumed.add(index);
-        matchedTokens.add(tokens[index]);
-      }
-      for (const group of phrase.groups) groups.add(group);
-      start += size - 1;
     }
   }
 
-  return { groups, tokens: matchedTokens };
+  const result = { groups, tokens: matchedTokens };
+  if (anatomyMatchCache.size < 50000) anatomyMatchCache.set(cacheKey, result);
+  return result;
 };
+
+const groupsForMuscleValueCache = new Map<string, ReadonlySet<string>>();
 
 const groupsForMuscleValue = (value: string | undefined): ReadonlySet<string> => {
   const raw = String(value ?? '').trim();
+  const cached = groupsForMuscleValueCache.get(raw);
+  if (cached) return cached;
   if (!raw || /^(none|other)$/i.test(raw)) return EMPTY_GROUPS;
 
   const groups = new Set<string>();
@@ -205,6 +246,7 @@ const groupsForMuscleValue = (value: string | undefined): ReadonlySet<string> =>
       if (group) groups.add(group);
     }
   }
+  groupsForMuscleValueCache.set(raw, groups);
   return groups;
 };
 

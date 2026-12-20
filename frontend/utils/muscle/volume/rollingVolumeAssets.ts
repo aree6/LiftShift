@@ -1,12 +1,10 @@
 import type { ExerciseAsset } from '../../data/exerciseAssets';
-import { createExerciseNameResolver, type ExerciseNameResolver } from '../../exercise/exerciseNameResolver';
+import { getSharedExerciseNameResolver, type ExerciseNameResolver } from '../../exercise/exerciseNameResolver';
 import { stripExerciseSourceLabel } from '../../exercise/exerciseSourceLabel';
 
-/** Cache for lowercase asset lookups */
-let assetLowerCache: Map<string, ExerciseAsset> | null = null;
+/** Cache for lowercase asset lookups, keyed per assets map. */
 let assetCacheRef: Map<string, ExerciseAsset> | null = null;
-let assetResolverCache: ExerciseNameResolver | null = null;
-let assetResolverRef: Map<string, ExerciseAsset> | null = null;
+let assetLowerCache: Map<string, ExerciseAsset> | null = null;
 
 /**
  * Gets or creates a lowercase-keyed version of the assets map for case-insensitive lookups.
@@ -24,12 +22,7 @@ export function getAssetLowerMap(assetsMap: Map<string, ExerciseAsset>): Map<str
  * Gets or creates a fuzzy resolver for exercise name matching.
  */
 function getAssetResolver(assetsMap: Map<string, ExerciseAsset>): ExerciseNameResolver {
-  if (assetResolverRef === assetsMap && assetResolverCache) return assetResolverCache;
-
-  const names = Array.from(assetsMap.keys());
-  assetResolverCache = createExerciseNameResolver(names);
-  assetResolverRef = assetsMap;
-  return assetResolverCache;
+  return getSharedExerciseNameResolver(assetsMap, () => Array.from(assetsMap.keys()));
 }
 
 /**
@@ -41,7 +34,7 @@ export function lookupExerciseAsset(
   assetsMap: Map<string, ExerciseAsset>,
   lowerMap: Map<string, ExerciseAsset>
 ): ExerciseAsset | undefined {
-  if (!name) return undefined;
+  if (!name || assetsMap.size === 0) return undefined;
   const normalizedName = stripExerciseSourceLabel(name);
 
   // Fast path: exact match

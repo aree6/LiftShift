@@ -3,7 +3,7 @@ import type { ExerciseAsset } from '../../data/exerciseAssets';
 import { isWarmupSet } from '../classification';
 import { percentile } from '../masterAlgorithm/masterAlgorithmMath';
 import { stripExerciseSourceLabel } from '../../exercise/exerciseSourceLabel';
-import { createExerciseNameResolver, type ExerciseNameResolver } from '../../exercise/exerciseNameResolver';
+import { getSharedExerciseNameResolver, type ExerciseNameResolver } from '../../exercise/exerciseNameResolver';
 import {
   STRENGTH_MOVEMENTS,
   STRENGTH_PAIRS,
@@ -59,14 +59,8 @@ const estimateOneRepMax = (weightKg: number, reps: number): number => {
   return weightKg * (1 + reps / 30);
 };
 
-let resolverCacheRef: Map<string, ExerciseAsset> | null = null;
-let resolverCache: ExerciseNameResolver | null = null;
-
 const getCanonicalResolver = (assetsMap: Map<string, ExerciseAsset>): ExerciseNameResolver => {
-  if (resolverCacheRef === assetsMap && resolverCache) return resolverCache;
-  resolverCache = createExerciseNameResolver(Array.from(assetsMap.keys()));
-  resolverCacheRef = assetsMap;
-  return resolverCache;
+  return getSharedExerciseNameResolver(assetsMap, () => Array.from(assetsMap.keys()));
 };
 
 export const resolveCanonicalName = (
@@ -77,6 +71,7 @@ export const resolveCanonicalName = (
 
   const stripped = stripExerciseSourceLabel(exerciseTitle);
   if (getMovementForCanonicalName(stripped)) return stripped;
+  if (assetsMap.size === 0) return null;
 
   const resolution = getCanonicalResolver(assetsMap).resolve(stripped);
   if (resolution.method === 'none' || !resolution.name) return null;

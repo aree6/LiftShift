@@ -13,8 +13,6 @@ interface AppShellProps {
   onboardingIntent: 'initial' | 'update' | null;
   onSetOnboarding: (next: OnboardingFlow | null) => void;
   activeTab: Tab;
-  isTabPending?: boolean;
-  pendingTab?: Tab | null;
   onSelectTab: (tab: Tab) => void;
   onOpenUpdateFlow: () => void;
   onOpenPreferences: () => void;
@@ -66,8 +64,6 @@ interface AppShellProps {
 export const AppShell: React.FC<AppShellProps> = ({  onboardingIntent,
   onSetOnboarding,
   activeTab,
-  isTabPending = false,
-  pendingTab = null,
   onSelectTab,
   onOpenUpdateFlow,
   onOpenPreferences,
@@ -123,8 +119,6 @@ export const AppShell: React.FC<AppShellProps> = ({  onboardingIntent,
       <AppHeader
         onSetOnboarding={onSetOnboarding}
         activeTab={activeTab}
-        isTabPending={isTabPending}
-        pendingTab={pendingTab}
         onSelectTab={onSelectTab}
         onOpenUpdateFlow={onOpenUpdateFlow}
         onOpenPreferences={onOpenPreferences}
@@ -168,7 +162,6 @@ export const AppShell: React.FC<AppShellProps> = ({  onboardingIntent,
       <AppTabContent
         mainRef={mainRef}
         activeTab={activeTab}
-        isTabPending={isTabPending}
         hasActiveCalendarFilter={hasActiveFilters}
         dailySummaries={dailySummaries}
         exerciseStats={exerciseStats}
